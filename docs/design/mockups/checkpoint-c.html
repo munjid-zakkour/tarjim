@@ -1,0 +1,149 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tarjim — CHECKPOINT C</title>
+<style>
+  :root{ --sans:-apple-system,"Segoe UI",system-ui,sans-serif; --serif:"Hoefler Text","Iowan Old Style",Georgia,serif;
+         --ar-serif:"Amiri","Geeza Pro",serif; --ar-sans:"Geeza Pro","Segoe UI",sans-serif; }
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{font-family:var(--sans);background:#15171c;color:#d7d9de;padding:32px;line-height:1.5}
+  h1{font-size:22px;font-weight:600;color:#f2f3f5;margin-bottom:4px}
+  .sub{font-size:13px;color:#8b8f98;margin-bottom:28px}
+  .grid{display:grid;grid-template-columns:repeat(3,1fr);gap:24px;max-width:1280px}
+  @media(max-width:1100px){.grid{grid-template-columns:1fr}}
+  .card{border-radius:18px;overflow:hidden;border:1px solid rgba(255,255,255,.06);box-shadow:0 18px 40px -20px rgba(0,0,0,.6)}
+  .pad{padding:26px 24px}
+  .tag{font-size:11px;letter-spacing:.14em;text-transform:uppercase;opacity:.65;margin-bottom:14px}
+  .wm{display:flex;align-items:center;gap:12px;margin-bottom:6px}
+  .mono{width:40px;height:40px;border-radius:10px;display:grid;place-items:center;font-size:22px;font-weight:700}
+  .word{font-size:30px;letter-spacing:.01em}
+  .word .ar{font-family:var(--ar-serif);font-size:26px;opacity:.9;margin-inline-start:10px}
+  .slogan{font-family:var(--ar-serif);font-size:15px;opacity:.72;margin:2px 0 20px}
+  .sw{display:flex;gap:8px;margin:0 0 20px}
+  .sw div{flex:1;height:46px;border-radius:8px;position:relative}
+  .sw span{position:absolute;inset-inline-start:6px;bottom:5px;font-size:9px;font-family:var(--sans);opacity:.8}
+  .spec{border-top:1px solid rgba(128,128,128,.22);padding-top:16px;margin-bottom:18px}
+  .spec .lat{font-family:var(--serif);font-size:20px;direction:ltr;text-align:left;margin-bottom:6px}
+  .spec .arb{font-family:var(--ar-serif);font-size:19px}
+  .spec small{display:block;font-family:var(--sans);font-size:10px;opacity:.55;margin-top:8px;direction:ltr;text-align:left}
+  /* mini UI */
+  .ui{border-radius:12px;padding:16px}
+  .ui .field{display:flex;align-items:center;gap:8px;border-radius:9px;padding:9px 12px;font-size:12px;direction:ltr}
+  .pills{display:flex;gap:7px;margin:12px 0}
+  .pill{font-size:11px;padding:5px 11px;border-radius:999px}
+  .pill.on{font-weight:600}
+  .row{display:flex;align-items:center;justify-content:space-between;font-size:11px;margin-bottom:7px}
+  .bar{height:7px;border-radius:999px;overflow:hidden}
+  .bar i{display:block;height:100%;width:62%}
+  .ctl{display:flex;gap:8px;margin-top:14px}
+  .btn{flex:1;text-align:center;font-size:11px;padding:8px;border-radius:8px;font-weight:600}
+  .btn.ghost{background:transparent;border:1px solid currentColor;opacity:.75;font-weight:500}
+</style>
+</head>
+<body>
+  <h1>Tarjim — CHECKPOINT C</h1>
+  <div class="sub">ثلاثة اتجاهات ضمن منطقة «حبر وذهب» · لكل اتجاه: لوحة + اقتران خطوط (لاتيني/عربي) + شاشة تنزيل نموذجية</div>
+
+  <div class="grid">
+
+    <!-- A: Ink & Gilt -->
+    <div class="card" style="background:#0E1420;color:#ECE7DD">
+      <div class="pad">
+        <div class="tag" style="color:#E3C66B">اتجاه A · حبر وتذهيب — Ink &amp; Gilt</div>
+        <div class="wm"><div class="mono" style="background:#C9A227;color:#0E1420;font-family:var(--serif)">T</div>
+          <div class="word" style="font-family:var(--serif)">Tarjim<span class="ar">ترجِم</span></div></div>
+        <div class="slogan">فيديو وترجمات — بإتقان.</div>
+        <div class="sw">
+          <div style="background:#0E1420;border:1px solid #2A3346"><span>#0E1420</span></div>
+          <div style="background:#161E2E"><span>#161E2E</span></div>
+          <div style="background:#C9A227;color:#0E1420"><span>#C9A227</span></div>
+          <div style="background:#ECE7DD;color:#0E1420"><span>#ECE7DD</span></div>
+        </div>
+        <div class="spec">
+          <div class="lat">Download, perfected.</div>
+          <div class="arb">الوضوح في كل إطار، والعربية كما يجب أن تُكتب.</div>
+          <small>Serif display (Fraunces / Cormorant) · Amiri (AR)</small>
+        </div>
+        <div class="ui" style="background:#161E2E">
+          <div class="field" style="background:#0E1420;border:1px solid #2A3346;color:#9AA3B2">https://…</div>
+          <div class="pills">
+            <div class="pill on" style="background:#C9A227;color:#0E1420">MP4</div>
+            <div class="pill" style="background:#0E1420;color:#9AA3B2">MP3</div>
+            <div class="pill" style="background:#0E1420;color:#9AA3B2">ترجمات</div>
+          </div>
+          <div class="row"><span style="color:#9AA3B2">يُنزّل — 62%</span><span style="color:#E3C66B">4.2 MB/s</span></div>
+          <div class="bar" style="background:#2A3346"><i style="background:linear-gradient(90deg,#C9A227,#E3C66B)"></i></div>
+          <div class="ctl"><div class="btn" style="background:#C9A227;color:#0E1420">إيقاف مؤقت</div><div class="btn ghost" style="color:#9AA3B2">إلغاء</div></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- B: Warm Parchment -->
+    <div class="card" style="background:#F6F1E7;color:#1E1B16">
+      <div class="pad">
+        <div class="tag" style="color:#9C6B2E">اتجاه B · رقّ دافئ — Warm Parchment</div>
+        <div class="wm"><div class="mono" style="background:#9C6B2E;color:#F6F1E7;font-family:var(--serif)">T</div>
+          <div class="word" style="font-family:var(--serif)">Tarjim<span class="ar">ترجِم</span></div></div>
+        <div class="slogan" style="color:#6B6252">فيديو وترجمات — بإتقان.</div>
+        <div class="sw">
+          <div style="background:#F6F1E7;border:1px solid #E3D9C6;color:#1E1B16"><span>#F6F1E7</span></div>
+          <div style="background:#FBF7EF;border:1px solid #E3D9C6;color:#1E1B16"><span>#FBF7EF</span></div>
+          <div style="background:#9C6B2E"><span>#9C6B2E</span></div>
+          <div style="background:#1E1B16"><span>#1E1B16</span></div>
+        </div>
+        <div class="spec" style="border-color:#E3D9C6">
+          <div class="lat">Download, perfected.</div>
+          <div class="arb">الوضوح في كل إطار، والعربية كما يجب أن تُكتب.</div>
+          <small style="opacity:.6">Serif display (Fraunces) · Readex Pro / Amiri (AR)</small>
+        </div>
+        <div class="ui" style="background:#FBF7EF;border:1px solid #E3D9C6">
+          <div class="field" style="background:#fff;border:1px solid #E3D9C6;color:#6B6252">https://…</div>
+          <div class="pills">
+            <div class="pill on" style="background:#9C6B2E;color:#F6F1E7">MP4</div>
+            <div class="pill" style="background:#F1E9DA;color:#6B6252">MP3</div>
+            <div class="pill" style="background:#F1E9DA;color:#6B6252">ترجمات</div>
+          </div>
+          <div class="row"><span style="color:#6B6252">يُنزّل — 62%</span><span style="color:#9C6B2E">4.2 MB/s</span></div>
+          <div class="bar" style="background:#E3D9C6"><i style="background:linear-gradient(90deg,#9C6B2E,#B5832E)"></i></div>
+          <div class="ctl"><div class="btn" style="background:#9C6B2E;color:#F6F1E7">إيقاف مؤقت</div><div class="btn ghost" style="color:#6B6252">إلغاء</div></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- C: Obsidian & Brass -->
+    <div class="card" style="background:#121212;color:#F2EEE6">
+      <div class="pad">
+        <div class="tag" style="color:#E8B45E">اتجاه C · سبج ونحاس — Obsidian &amp; Brass</div>
+        <div class="wm"><div class="mono" style="background:#D8A24A;color:#121212;font-family:var(--sans)">T</div>
+          <div class="word" style="font-family:var(--sans);font-weight:700">Tarjim<span class="ar" style="font-family:var(--ar-sans)">ترجِم</span></div></div>
+        <div class="slogan" style="font-family:var(--ar-sans);color:#A8A49C">فيديو وترجمات — بإتقان.</div>
+        <div class="sw">
+          <div style="background:#121212;border:1px solid #2C2C2E"><span>#121212</span></div>
+          <div style="background:#1C1C1E"><span>#1C1C1E</span></div>
+          <div style="background:#D8A24A;color:#121212"><span>#D8A24A</span></div>
+          <div style="background:#F2EEE6;color:#121212"><span>#F2EEE6</span></div>
+        </div>
+        <div class="spec" style="border-color:#2C2C2E">
+          <div class="lat" style="font-family:var(--sans);font-weight:600">Download, perfected.</div>
+          <div class="arb" style="font-family:var(--ar-sans)">الوضوح في كل إطار، والعربية كما يجب أن تُكتب.</div>
+          <small>Geometric sans (Inter / IBM Plex) · IBM Plex Sans Arabic (AR)</small>
+        </div>
+        <div class="ui" style="background:#1C1C1E">
+          <div class="field" style="background:#121212;border:1px solid #2C2C2E;color:#8A8A8E">https://…</div>
+          <div class="pills">
+            <div class="pill on" style="background:#D8A24A;color:#121212">MP4</div>
+            <div class="pill" style="background:#121212;color:#8A8A8E">MP3</div>
+            <div class="pill" style="background:#121212;color:#8A8A8E">ترجمات</div>
+          </div>
+          <div class="row"><span style="color:#8A8A8E">يُنزّل — 62%</span><span style="color:#E8B45E">4.2 MB/s</span></div>
+          <div class="bar" style="background:#2C2C2E"><i style="background:linear-gradient(90deg,#D8A24A,#E8B45E)"></i></div>
+          <div class="ctl"><div class="btn" style="background:#D8A24A;color:#121212">إيقاف مؤقت</div><div class="btn ghost" style="color:#8A8A8E">إلغاء</div></div>
+        </div>
+      </div>
+    </div>
+
+  </div>
+</body>
+</html>

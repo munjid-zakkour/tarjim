@@ -1,0 +1,64 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "tarjim"
+dynamic = ["version"]
+description = "Arabic-first video + subtitle downloader — CLI, TUI and a local Web UI."
+readme = "README.md"
+license = "Apache-2.0"
+requires-python = ">=3.11"
+keywords = ["yt-dlp", "ffmpeg", "subtitles", "arabic", "video", "downloader", "whisper"]
+authors = [{ name = "Wael Khalifa" }]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Environment :: Console",
+    "Intended Audience :: End Users/Desktop",
+    "License :: OSI Approved :: Apache Software License",
+    "Programming Language :: Python :: 3",
+    "Topic :: Multimedia :: Video",
+    "Natural Language :: Arabic",
+]
+dependencies = ["typer>=0.12"]
+
+[project.optional-dependencies]
+web = ["fastapi>=0.110", "uvicorn[standard]>=0.29"]
+tui = ["textual>=0.60"]
+translate = ["argostranslate"]
+dev = ["pytest>=8", "ruff>=0.6", "httpx", "textual>=0.60"]
+
+[project.urls]
+Homepage = "https://tarjim.io"
+Repository = "https://github.com/tarjimhq/tarjim"
+Issues = "https://github.com/tarjimhq/tarjim/issues"
+
+# External runtime tools (not pip deps): yt-dlp, ffmpeg — checked by `tarjim doctor`.
+
+[project.scripts]
+tarjim = "tarjim.cli:main"
+
+[tool.hatch.version]
+path = "tarjim/__init__.py"
+
+[tool.hatch.build.targets.wheel]
+packages = ["tarjim"]
+
+[tool.hatch.build.targets.sdist]
+include = ["tarjim", "tests", "README.md", "LICENSE", "docs/ARCHITECTURE.md"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
+
+[tool.ruff]
+line-length = 110
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "UP", "B", "I"]
+ignore = ["E501"]
+
+[tool.ruff.lint.per-file-ignores]
+# Test helpers use a compact, deliberate style.
+"tests/**" = ["E702", "B011", "E741", "F841"]

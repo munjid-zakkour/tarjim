@@ -1,0 +1,98 @@
+"""yt-dlp engine argument-building tests (no network): P1 options + safety."""
+from __future__ import annotations
+
+import os
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+import pytest  # noqa: E402
+
+from tarjim.engines.ytdlp import YtDlpEngine  # noqa: E402
+from tarjim.security import UnsafeURL, validate_clip  # noqa: E402
+
+ENG = YtDlpEngine()
+URL = "https://x.com/v"
+
+
+def _argv(opts):
+    argv, _redacted = ENG._build(URL, "/tmp/out", opts)
+    return argv
+
+
+def test_basic_has_separator_and_url_last():
+    argv = _argv({})
+    assert argv[0] == "yt-dlp" and "--no-playlist" in argv
+    assert argv[-2] == "--" and argv[-1] == URL
+    assert argv.index("--") < argv.index(URL)
+
+
+def test_url_still_guarded():
+    with pytest.raises(UnsafeURL):
+        ENG._build("-evil--exec", "/tmp/out", {})
+
+
+def test_subtitles_embed_vs_write():
+    a = _argv({"subtitles": True, "sub_langs": "ar,en"})
+    assert "--sub-langs" in a and a[a.index("--sub-langs") + 1] == "ar,en"
+    assert "--write-subs" in a and "--embed-subs" not in a
+    b = _argv({"embed_subs": True, "sub_langs": "ar"})
+    assert "--embed-subs" in b and "--write-subs" not in b
+
+
+def test_sponsorblock_remove_wins():
+    a = _argv({"sponsorblock_remove": True, "sponsorblock_mark": "sponsor"})
+    assert a[a.index("--sponsorblock-remove") + 1] == "all"
+    assert "--sponsorblock-mark" not in a
+    b = _argv({"sponsorblock_mark": "sponsor,selfpromo"})
+    assert b[b.index("--sponsorblock-mark") + 1] == "sponsor,selfpromo"
+
+
+def test_clip_valid_and_invalid():
+    a = _argv({"clip": "0:30-1:00"})
+    assert a[a.index("--download-sections") + 1] == "*0:30-1:00"
+    with pytest.raises(UnsafeURL):
+        ENG._build(URL, "/tmp/out", {"clip": "evil; rm -rf /"})
+
+
+def test_chapters_metadata_thumbnail():
+    a = _argv({"embed_chapters": True, "split_chapters": True, "metadata": True, "thumbnail": True})
+    for flag in ("--embed-chapters", "--split-chapters", "--embed-metadata", "--embed-thumbnail"):
+        assert flag in a
+
+
+def test_performance_flags():
+    a = _argv({"concurrent_fragments": 4, "limit_rate": "2M"})
+    assert a[a.index("--concurrent-fragments") + 1] == "4"
+    assert a[a.index("--limit-rate") + 1] == "2M"
+
+
+def test_secret_redaction():
+    argv, redacted = ENG._build(URL, "/tmp/out", {"cookies": "firefox", "proxy": "http://p:8080"})
+    assert "firefox" in argv and "http://p:8080" in argv            # real command runs with them
+    assert "firefox" not in redacted and "http://p:8080" not in redacted  # kept log is scrubbed
+    assert redacted.count("***") == 2
+
+
+def test_validate_clip_forms():
+    for ok in ("0:30-1:00", "90-120", "1:02:30-1:05:00", "5-10"):
+        assert validate_clip(ok) == ok
+    for bad in ("", "abc", "0:30", "1:00-", "-5-10", "0:30 - 1:00"):
+        with pytest.raises(UnsafeURL):
+            validate_clip(bad)
+
+
+def _run():
+    fns = [v for k, v in sorted(globals().items()) if k.startswith("test_") and callable(v)]
+    bad = 0
+    for fn in fns:
+        try:
+            fn(); print(f"  PASS  {fn.__name__}")
+        except Exception as e:  # noqa: BLE001
+            bad += 1; print(f"  FAIL  {fn.__name__}: {type(e).__name__}: {e}")
+    print(f"\n{len(fns)-bad}/{len(fns)} passed")
+    return 1 if bad else 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(_run())

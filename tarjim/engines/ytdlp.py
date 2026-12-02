@@ -1,0 +1,171 @@
+"""yt-dlp engine adapter — hardened subprocess (audit H1).
+
+Commands are built as argument *arrays* with a ``--`` terminator before the
+URL via :func:`tarjim.security.engine_args`; the URL is validated and may not
+start with ``-``. Secrets (cookies/proxy) are redacted from the kept command.
+
+Supported options (P0 + P1): format/audio-only, subtitles (write/embed/langs),
+SponsorBlock, clip/trim, chapters, metadata/thumbnail embed, concurrent
+fragments, rate limit, cookies, proxy.
+"""
+from __future__ import annotations
+
+import re
+import shutil
+import subprocess
+from pathlib import Path
+
+from ..security import engine_args, guard_url, validate_clip
+from .base import EngineResult, ProgressEvent
+
+# [download]  42.3% of   10.00MiB at    1.20MiB/s ETA 00:05
+_PROG = re.compile(r"\[download\]\s+([\d.]+)%(?:.*?at\s+([\d.]+\S+/s))?(?:.*?ETA\s+([\d:]+))?")
+_DEST = re.compile(r"\[download\] Destination:\s+(.+)")
+_MERGE = re.compile(r'\[Merger\] Merging formats into\s+"(.+)"')
+_ALREADY = re.compile(r"\[download\]\s+(.+) has already been downloaded")
+
+# Hardware H.264 encoders by acceleration backend.
+_HWENC = {
+    "videotoolbox": "h264_videotoolbox",
+    "nvenc": "h264_nvenc",
+    "qsv": "h264_qsv",
+    "vaapi": "h264_vaapi",
+    "amf": "h264_amf",
+}
+
+
+class YtDlpEngine:
+    name = "yt-dlp"
+
+    def __init__(self, binary: str = "yt-dlp"):
+        self.binary = binary
+
+    def available(self) -> bool:
+        return shutil.which(self.binary) is not None
+
+    def _build(self, url: str, out_dir: str, opts: dict):
+        tmpl = str(Path(out_dir) / "%(title)s [%(id)s].%(ext)s")
+        flags = [self.binary, "--newline", "--continue", "--ignore-config", "-o", tmpl]
+        if opts.get("no_playlist", True):
+            flags.append("--no-playlist")
+        if opts.get("format_sel"):
+            flags += ["-f", str(opts["format_sel"])]
+        if opts.get("audio_only"):
+            flags += ["-x", "--audio-format", str(opts.get("audio_format", "mp3"))]
+
+        # Subtitles (Tarjim heritage).
+        if opts.get("subtitles") or opts.get("embed_subs") or opts.get("sub_langs"):
+            flags += ["--sub-langs", str(opts.get("sub_langs") or "all")]
+            if opts.get("auto_subs"):
+                flags.append("--write-auto-subs")
+            flags.append("--embed-subs" if opts.get("embed_subs") else "--write-subs")
+            if opts.get("sub_format"):
+                flags += ["--sub-format", str(opts["sub_format"])]
+
+        # SponsorBlock (remove wins over mark).
+        if opts.get("sponsorblock_remove"):
+            v = opts["sponsorblock_remove"]
+            flags += ["--sponsorblock-remove", "all" if v is True else str(v)]
+        elif opts.get("sponsorblock_mark"):
+            v = opts["sponsorblock_mark"]
+            flags += ["--sponsorblock-mark", "all" if v is True else str(v)]
+
+        # Clip / trim (validated time range).
+        if opts.get("clip"):
+            flags += ["--download-sections", f"*{validate_clip(opts['clip'])}"]
+
+        # Chapters.
+        if opts.get("embed_chapters"):
+            flags.append("--embed-chapters")
+        if opts.get("split_chapters"):
+            flags.append("--split-chapters")
+
+        # Recode / remux (post-processing).
+        if opts.get("recode_video"):
+            flags += ["--recode-video", str(opts["recode_video"])]
+        if opts.get("remux_video"):
+            flags += ["--remux-video", str(opts["remux_video"])]
+
+        # Live-stream recording.
+        if opts.get("live"):
+            flags.append("--live-from-start")
+
+        # Hardware encoding + loudness normalization (EBU R128) via recode.
+        conv: list[str] = []
+        if opts.get("hwaccel"):
+            hw = str(opts["hwaccel"]).lower()
+            conv += ["-c:v", _HWENC.get(hw, str(opts["hwaccel"]))]
+        if opts.get("loudnorm"):
+            conv += ["-af", "loudnorm"]
+        if conv:
+            if not opts.get("recode_video"):
+                flags += ["--recode-video", "mp4"]
+            flags += ["--postprocessor-args", "VideoConvertor:" + " ".join(conv)]
+
+        # Metadata / thumbnail.
+        if opts.get("metadata"):
+            flags.append("--embed-metadata")
+        if opts.get("thumbnail"):
+            flags.append("--embed-thumbnail")
+
+        # Performance.
+        if opts.get("concurrent_fragments"):
+            flags += ["--concurrent-fragments", str(int(opts["concurrent_fragments"]))]
+        if opts.get("limit_rate"):
+            flags += ["--limit-rate", str(opts["limit_rate"])]
+
+        redacted = list(flags)
+        if opts.get("cookies"):
+            flags += ["--cookies-from-browser", str(opts["cookies"])]
+            redacted += ["--cookies-from-browser", "***"]
+        if opts.get("proxy"):
+            flags += ["--proxy", str(opts["proxy"])]
+            redacted += ["--proxy", "***"]
+        argv = engine_args(flags, [url])
+        redacted_argv = engine_args(redacted, [url])
+        return argv, " ".join(redacted_argv)
+
+    def download(self, url, out_dir, opts, on_progress=None, cancel=None) -> EngineResult:
+        if not self.available():
+            return EngineResult(ok=False, error="yt-dlp is not installed")
+        try:
+            guard_url(url)
+            Path(out_dir).mkdir(parents=True, exist_ok=True)
+            argv, cmd_redacted = self._build(url, out_dir, opts)
+        except Exception as e:  # noqa: BLE001 (unsafe url / invalid option)
+            return EngineResult(ok=False, error=str(e))
+
+        files: list[str] = []
+        tail: list[str] = []
+        try:
+            proc = subprocess.Popen(argv, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                    text=True, bufsize=1)
+        except Exception as e:  # noqa: BLE001
+            return EngineResult(ok=False, error=str(e), cmd_redacted=cmd_redacted)
+
+        assert proc.stdout is not None
+        for line in proc.stdout:
+            line = line.rstrip("\n")
+            tail.append(line)
+            del tail[:-40]
+            if cancel is not None and cancel.is_set():
+                proc.terminate()
+                try:
+                    proc.wait(timeout=5)
+                except Exception:  # noqa: BLE001
+                    proc.kill()
+                return EngineResult(ok=False, error="canceled", cmd_redacted=cmd_redacted)
+            m = _PROG.search(line)
+            if m and on_progress:
+                on_progress(ProgressEvent(percent=float(m.group(1)), speed=m.group(2) or "",
+                                          eta=m.group(3) or "", stage="downloading", raw=line))
+            for rx in (_DEST, _MERGE, _ALREADY):
+                mm = rx.search(line)
+                if mm:
+                    files.append(mm.group(1).strip())
+        code = proc.wait()
+        files = list(dict.fromkeys(f for f in files if Path(f).exists()))
+        if code == 0:
+            return EngineResult(ok=True, files=files, cmd_redacted=cmd_redacted)
+        return EngineResult(ok=False, files=files, error="\n".join(tail[-5:]) or f"exit {code}",
+                            cmd_redacted=cmd_redacted)

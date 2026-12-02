@@ -1,0 +1,75 @@
+"""Direct HTTP(S) downloader with Range-based resume (stdlib only).
+
+Used for direct media URLs (a plain .mp4, etc.). yt-dlp handles everything
+else. URLs are validated through the security arg-guard first.
+"""
+from __future__ import annotations
+
+import os
+from pathlib import Path
+from urllib.request import Request, urlopen
+
+from ..security import guard_url, sanitize_filename
+from .base import EngineResult, ProgressEvent
+
+_UA = "Tarjim/2.0 (+https://tarjim.io)"
+_CHUNK = 1 << 16
+
+
+class HttpEngine:
+    name = "http"
+
+    @staticmethod
+    def _dest_name(safe_url: str, opts: dict) -> str:
+        """Pick a safe filename; infer the extension from the URL when the
+        chosen name has none (so `-n 'فيديو'` on a .mp4 URL yields `.mp4`)."""
+        url_base = os.path.basename(safe_url.split("?", 1)[0])
+        url_ext = os.path.splitext(url_base)[1]
+        name = opts.get("name") or url_base or "download"
+        if not os.path.splitext(name)[1]:
+            name += url_ext or ".bin"
+        return sanitize_filename(name)
+
+    def download(self, url, out_dir, opts, on_progress=None, cancel=None) -> EngineResult:
+        try:
+            safe = guard_url(url)
+        except Exception as e:  # noqa: BLE001
+            return EngineResult(ok=False, error=f"unsafe url: {e}")
+
+        dest = Path(out_dir) / self._dest_name(safe, opts)
+        part = dest.with_suffix(dest.suffix + ".part")
+        dest.parent.mkdir(parents=True, exist_ok=True)
+
+        pos = part.stat().st_size if part.exists() else 0
+        headers = {"User-Agent": _UA}
+        if pos:
+            headers["Range"] = f"bytes={pos}-"
+        opts.get("proxy")  # honored via urllib env if set by caller
+
+        try:
+            req = Request(safe, headers=headers)
+            with urlopen(req, timeout=opts.get("timeout", 30)) as r:
+                clen = r.headers.get("Content-Length")
+                total = (int(clen) + pos) if clen else 0
+                # If the server ignored Range (200 not 206), restart cleanly.
+                if pos and getattr(r, "status", 200) == 200:
+                    pos = 0
+                mode = "ab" if pos else "wb"
+                done = pos
+                with open(part, mode) as f:
+                    while True:
+                        if cancel is not None and cancel.is_set():
+                            return EngineResult(ok=False, error="canceled",
+                                                cmd_redacted=f"GET {safe}")
+                        buf = r.read(_CHUNK)
+                        if not buf:
+                            break
+                        f.write(buf)
+                        done += len(buf)
+                        if on_progress and total:
+                            on_progress(ProgressEvent(percent=done * 100.0 / total,
+                                                      stage="downloading", raw=f"{done}/{total}"))
+            os.replace(part, dest)
+            return EngineResult(ok=True, files=[str(dest)], cmd_redacted=f"GET {safe}")
+        except Exception as e:  # noqa: BLE001
+            return EngineResult(ok=False, error=str(e), cmd_redacted=f"GET {safe}")

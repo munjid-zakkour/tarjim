@@ -1,0 +1,13 @@
+.git
+.venv
+.claude
+.claude-flow
+.swarm
+__pycache__
+*.pyc
+.pytest_cache
+.ruff_cache
+docs/design/icons
+*.pdf
+dist
+build

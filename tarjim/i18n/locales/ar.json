@@ -1,0 +1,33 @@
+{
+  "_meta": {"locale": "ar", "status": "needs-review", "dir": "rtl"},
+  "app.title": "ترجِم",
+  "app.tagline": "نزّل الفيديو مع ترجماته — بإتقان.",
+  "field.url_placeholder": "ألصق رابط فيديو أو وسائط…",
+  "action.download": "تنزيل",
+  "action.pause": "إيقاف مؤقت",
+  "action.resume": "استئناف",
+  "action.cancel": "إلغاء",
+  "action.remove": "حذف",
+  "label.format": "الصيغة",
+  "label.audio_only": "صوت فقط",
+  "label.cookies": "كوكيز من",
+  "state.queued": "في الانتظار",
+  "state.probing": "جارٍ الفحص",
+  "state.ready": "جاهز",
+  "state.downloading": "يُنزّل",
+  "state.paused": "متوقّف مؤقتًا",
+  "state.postprocessing": "المعالجة النهائية",
+  "state.completed": "اكتمل",
+  "state.failed": "فشل",
+  "state.canceled": "أُلغي",
+  "msg.no_jobs": "لا تنزيلات بعد.",
+  "msg.jobs": {
+    "zero": "لا تنزيلات",
+    "one": "تنزيل واحد",
+    "two": "تنزيلان",
+    "few": "{count} تنزيلات",
+    "many": "{count} تنزيلًا",
+    "other": "{count} تنزيل"
+  },
+  "msg.done": "تمّ"
+}

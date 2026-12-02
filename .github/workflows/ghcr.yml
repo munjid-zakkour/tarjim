@@ -1,0 +1,28 @@
+name: Publish to GHCR
+
+# Pushes the container image to GitHub Container Registry using the built-in
+# GITHUB_TOKEN — no secrets to configure.
+on:
+  workflow_dispatch:
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  ghcr:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Log in to GHCR
+        run: echo "${{ github.token }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+      - name: Build and push
+        run: |
+          VER=$(sed -n 's/.*__version__ = "\(.*\)".*/\1/p' tarjim/__init__.py)
+          IMG=$(echo "ghcr.io/${{ github.repository_owner }}/tarjim" | tr '[:upper:]' '[:lower:]')
+          docker build -t "${IMG}:${VER}" -t "${IMG}:latest" .
+          docker push "${IMG}:${VER}"
+          docker push "${IMG}:latest"
+          echo "Pushed ${IMG}:${VER} and :latest"

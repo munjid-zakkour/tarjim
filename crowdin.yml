@@ -1,0 +1,28 @@
+# Crowdin configuration for community translation review.
+# Set CROWDIN_PROJECT_ID and CROWDIN_PERSONAL_TOKEN in the environment.
+project_id_env: CROWDIN_PROJECT_ID
+api_token_env: CROWDIN_PERSONAL_TOKEN
+preserve_hierarchy: true
+
+files:
+  - source: /tarjim/i18n/locales/en.json
+    translation: /tarjim/i18n/locales/%osx_locale%.json
+    type: json
+    languages_mapping:
+      osx_locale:
+        zh-CN: zh-Hans
+        ar: ar
+        es: es
+        fr: fr
+        tr: tr
+        de: de
+  - source: /README.md
+    translation: /README.%osx_locale%.md
+    languages_mapping:
+      osx_locale:
+        zh-CN: zh-Hans
+        ar: ar
+        es: es
+        fr: fr
+        tr: tr
+        de: de

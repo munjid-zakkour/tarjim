@@ -1,0 +1,206 @@
+"""SQLite (WAL) persistence for jobs, settings and the download archive.
+
+Stdlib-only. The DB lives in the OS-correct app-data directory so state and
+history survive restarts (enabling `tarjim resume`).
+"""
+from __future__ import annotations
+
+import json
+import os
+import sqlite3
+import sys
+import time
+from collections.abc import Iterable
+from pathlib import Path
+
+from ..core.job import RESUMABLE, Job, JobState
+from ..core.subscription import Subscription
+
+
+def app_data_dir(app: str = "tarjim") -> Path:
+    """OS-correct per-user data directory (no external deps)."""
+    if sys.platform == "darwin":
+        base = Path.home() / "Library" / "Application Support"
+    elif os.name == "nt":
+        base = Path(os.environ.get("APPDATA", Path.home() / "AppData" / "Roaming"))
+    else:
+        base = Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local" / "share"))
+    return base / app
+
+
+def default_db_path() -> Path:
+    return app_data_dir() / "tarjim.db"
+
+
+_SCHEMA = """
+CREATE TABLE IF NOT EXISTS jobs (
+  id TEXT PRIMARY KEY,
+  url TEXT NOT NULL,
+  kind TEXT NOT NULL DEFAULT 'video',
+  state TEXT NOT NULL,
+  format_sel TEXT DEFAULT '',
+  progress REAL DEFAULT 0,
+  speed TEXT DEFAULT '',
+  eta TEXT DEFAULT '',
+  out_dir TEXT DEFAULT '',
+  files_json TEXT DEFAULT '[]',
+  engine TEXT DEFAULT 'yt-dlp',
+  engine_cmd_redacted TEXT DEFAULT '',
+  error TEXT DEFAULT '',
+  created_at REAL NOT NULL,
+  updated_at REAL NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_jobs_state ON jobs(state);
+CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT);
+CREATE TABLE IF NOT EXISTS archive (
+  id TEXT PRIMARY KEY, source TEXT DEFAULT '', added_at REAL NOT NULL
+);
+CREATE TABLE IF NOT EXISTS subscriptions (
+  id TEXT PRIMARY KEY, url TEXT NOT NULL, title TEXT DEFAULT '',
+  last_check REAL DEFAULT 0, created_at REAL NOT NULL
+);
+CREATE TABLE IF NOT EXISTS presets (
+  name TEXT PRIMARY KEY, opts_json TEXT NOT NULL, created_at REAL NOT NULL
+);
+"""
+
+_COLS = ["id", "url", "kind", "state", "format_sel", "progress", "speed", "eta",
+         "out_dir", "files_json", "engine", "engine_cmd_redacted", "error",
+         "created_at", "updated_at"]
+
+
+class Store:
+    """Thin, synchronous SQLite store. Use as a context manager or call close()."""
+
+    def __init__(self, db_path: os.PathLike | str | None = None):
+        self.path = Path(db_path) if db_path is not None else default_db_path()
+        if str(self.path) != ":memory:":
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+        self.conn = sqlite3.connect(str(self.path))
+        self.conn.row_factory = sqlite3.Row
+        self.conn.execute("PRAGMA journal_mode=WAL;")
+        self.conn.execute("PRAGMA foreign_keys=ON;")
+        self.conn.executescript(_SCHEMA)
+        self.conn.commit()
+
+    # ---- jobs -------------------------------------------------------------
+    @staticmethod
+    def _to_row(job: Job) -> dict:
+        d = job.to_dict()
+        d["files_json"] = json.dumps(d.pop("files"), ensure_ascii=False)
+        return {k: d[k] for k in _COLS}
+
+    @staticmethod
+    def _from_row(row: sqlite3.Row) -> Job:
+        d = dict(row)
+        d["files"] = json.loads(d.pop("files_json") or "[]")
+        return Job.from_dict(d)
+
+    def save(self, job: Job) -> Job:
+        row = self._to_row(job)
+        placeholders = ",".join("?" for _ in _COLS)
+        updates = ",".join(f"{c}=excluded.{c}" for c in _COLS if c != "id")
+        self.conn.execute(
+            f"INSERT INTO jobs ({','.join(_COLS)}) VALUES ({placeholders}) "
+            f"ON CONFLICT(id) DO UPDATE SET {updates}",
+            [row[c] for c in _COLS],
+        )
+        self.conn.commit()
+        return job
+
+    def get(self, job_id: str) -> Job | None:
+        r = self.conn.execute("SELECT * FROM jobs WHERE id=?", (job_id,)).fetchone()
+        return self._from_row(r) if r else None
+
+    def list(self, states: Iterable[JobState | str] | None = None) -> list[Job]:
+        if states:
+            vals = [s.value if isinstance(s, JobState) else str(s) for s in states]
+            q = f"SELECT * FROM jobs WHERE state IN ({','.join('?' for _ in vals)}) ORDER BY created_at DESC"
+            rows = self.conn.execute(q, vals).fetchall()
+        else:
+            rows = self.conn.execute("SELECT * FROM jobs ORDER BY created_at DESC").fetchall()
+        return [self._from_row(r) for r in rows]
+
+    def resumable(self) -> list[Job]:
+        """Jobs that were in flight when the app stopped (for `tarjim resume`)."""
+        return self.list(states=RESUMABLE)
+
+    def delete(self, job_id: str) -> bool:
+        cur = self.conn.execute("DELETE FROM jobs WHERE id=?", (job_id,))
+        self.conn.commit()
+        return cur.rowcount > 0
+
+    # ---- settings ---------------------------------------------------------
+    def set_setting(self, key: str, value: str) -> None:
+        self.conn.execute(
+            "INSERT INTO settings(key,value) VALUES(?,?) "
+            "ON CONFLICT(key) DO UPDATE SET value=excluded.value", (key, value))
+        self.conn.commit()
+
+    def get_setting(self, key: str, default: str | None = None) -> str | None:
+        r = self.conn.execute("SELECT value FROM settings WHERE key=?", (key,)).fetchone()
+        return r["value"] if r else default
+
+    # ---- archive (skip already-downloaded) --------------------------------
+    def archive_add(self, item_id: str, source: str = "") -> None:
+        self.conn.execute(
+            "INSERT OR IGNORE INTO archive(id,source,added_at) VALUES(?,?,?)",
+            (item_id, source, time.time()))
+        self.conn.commit()
+
+    def archive_has(self, item_id: str) -> bool:
+        return self.conn.execute("SELECT 1 FROM archive WHERE id=?", (item_id,)).fetchone() is not None
+
+    # ---- subscriptions ----------------------------------------------------
+    def save_subscription(self, sub: Subscription) -> Subscription:
+        self.conn.execute(
+            "INSERT INTO subscriptions(id,url,title,last_check,created_at) VALUES(?,?,?,?,?) "
+            "ON CONFLICT(id) DO UPDATE SET url=excluded.url, title=excluded.title, "
+            "last_check=excluded.last_check",
+            (sub.id, sub.url, sub.title, sub.last_check, sub.created_at))
+        self.conn.commit()
+        return sub
+
+    def list_subscriptions(self) -> list[Subscription]:
+        rows = self.conn.execute("SELECT * FROM subscriptions ORDER BY created_at DESC").fetchall()
+        return [Subscription(**dict(r)) for r in rows]
+
+    def get_subscription(self, sub_id: str) -> Subscription | None:
+        r = self.conn.execute("SELECT * FROM subscriptions WHERE id=?", (sub_id,)).fetchone()
+        return Subscription(**dict(r)) if r else None
+
+    def remove_subscription(self, sub_id: str) -> bool:
+        cur = self.conn.execute("DELETE FROM subscriptions WHERE id=?", (sub_id,))
+        self.conn.commit()
+        return cur.rowcount > 0
+
+    # ---- presets ----------------------------------------------------------
+    def save_preset(self, name: str, opts: dict) -> None:
+        self.conn.execute(
+            "INSERT INTO presets(name,opts_json,created_at) VALUES(?,?,?) "
+            "ON CONFLICT(name) DO UPDATE SET opts_json=excluded.opts_json",
+            (name, json.dumps(opts, ensure_ascii=False), time.time()))
+        self.conn.commit()
+
+    def get_preset(self, name: str) -> dict | None:
+        r = self.conn.execute("SELECT opts_json FROM presets WHERE name=?", (name,)).fetchone()
+        return json.loads(r["opts_json"]) if r else None
+
+    def list_presets(self) -> list[tuple[str, dict]]:
+        rows = self.conn.execute("SELECT name,opts_json FROM presets ORDER BY name").fetchall()
+        return [(r["name"], json.loads(r["opts_json"])) for r in rows]
+
+    def remove_preset(self, name: str) -> bool:
+        cur = self.conn.execute("DELETE FROM presets WHERE name=?", (name,))
+        self.conn.commit()
+        return cur.rowcount > 0
+
+    # ---- lifecycle --------------------------------------------------------
+    def close(self) -> None:
+        self.conn.close()
+
+    def __enter__(self) -> Store:
+        return self
+
+    def __exit__(self, *exc) -> None:
+        self.close()

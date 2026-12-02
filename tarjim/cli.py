@@ -1,0 +1,326 @@
+"""Tarjim CLI (Typer).
+
+Commands: get · batch · list · rm · resume · subs · doctor · web.
+``--json`` gives machine output.
+"""
+from __future__ import annotations
+
+import json
+import shutil
+from pathlib import Path
+
+import typer
+
+from . import __version__
+from .core.orchestrator import Orchestrator
+from .core.subscriptions import SubscriptionManager
+from .engines.base import ProgressEvent
+from .store import Store
+
+app = typer.Typer(add_completion=False, help="Tarjim — video + subtitles → MP4 (Arabic-first).")
+
+
+def _store() -> Store:
+    return Store()
+
+
+@app.command()
+def get(
+    url: str = typer.Argument(..., help="Video or direct media URL"),
+    name: str | None = typer.Option(None, "-n", "--name"),
+    fmt: str | None = typer.Option(None, "-f", "--format"),
+    out: str = typer.Option(".", "-o", "--out", help="Output directory"),
+    audio: bool = typer.Option(False, "--audio", help="Audio only"),
+    cookies: str | None = typer.Option(None, "-c", "--cookies", help="Browser name for cookies"),
+    proxy: str | None = typer.Option(None, "--proxy"),
+    subs: bool = typer.Option(False, "--subs", help="Download subtitles"),
+    sub_langs: str | None = typer.Option(None, "--sub-langs", help="e.g. ar,en or all"),
+    embed_subs: bool = typer.Option(False, "--embed-subs", help="Burn/embed subtitles"),
+    auto_subs: bool = typer.Option(False, "--auto-subs", help="Include auto-generated subs"),
+    sponsorblock: bool = typer.Option(False, "--sponsorblock", help="Mark SponsorBlock segments"),
+    sponsorblock_remove: bool = typer.Option(False, "--sponsorblock-remove", help="Remove segments"),
+    clip: str | None = typer.Option(None, "--clip", help="Trim range START-END, e.g. 0:30-1:00"),
+    chapters: bool = typer.Option(False, "--chapters", help="Embed chapters"),
+    thumbnail: bool = typer.Option(False, "--thumbnail", help="Embed thumbnail"),
+    metadata: bool = typer.Option(False, "--metadata", help="Embed metadata"),
+    limit_rate: str | None = typer.Option(None, "--limit-rate", help="e.g. 2M"),
+    concurrent: int = typer.Option(0, "-N", "--concurrent", help="Concurrent fragments"),
+    gallery: bool = typer.Option(False, "--gallery", help="Use gallery-dl (image galleries)"),
+    recode: str | None = typer.Option(None, "--recode", help="Recode video to FMT (e.g. mp4)"),
+    remux: str | None = typer.Option(None, "--remux", help="Remux container to FMT (e.g. mp4)"),
+    live: bool = typer.Option(False, "--live", help="Record a live stream from start"),
+    hwaccel: str | None = typer.Option(None, "--hwaccel", help="videotoolbox|nvenc|qsv|vaapi"),
+    loudnorm: bool = typer.Option(False, "--loudnorm", help="EBU R128 loudness normalization"),
+    preset: str | None = typer.Option(None, "--preset", help="Apply a saved preset"),
+    save_preset: str | None = typer.Option(None, "--save-preset", help="Save these options as a preset"),
+    json_out: bool = typer.Option(False, "--json"),
+):
+    """Download and process a single URL."""
+    store = _store()
+    orch = Orchestrator(store, out)
+    raw = dict(
+        name=name, format_sel=fmt, audio_only=audio, cookies=cookies, proxy=proxy,
+        subtitles=subs, sub_langs=sub_langs, embed_subs=embed_subs, auto_subs=auto_subs,
+        sponsorblock_mark=(True if sponsorblock else None),
+        sponsorblock_remove=(True if sponsorblock_remove else None),
+        clip=clip, embed_chapters=chapters, thumbnail=thumbnail, metadata=metadata,
+        limit_rate=limit_rate, concurrent_fragments=(concurrent or None),
+        engine=("gallery-dl" if gallery else None), recode_video=recode, remux_video=remux,
+        live=live, hwaccel=hwaccel, loudnorm=loudnorm,
+    )
+    opts = {k: v for k, v in raw.items() if v}
+    if preset:
+        opts = {**(store.get_preset(preset) or {}), **opts}   # explicit flags win
+    if save_preset:
+        store.save_preset(save_preset, opts)
+        if not json_out:
+            typer.secho(f"✓ saved preset '{save_preset}'", fg="green")
+    try:
+        job = orch.add(url, **opts)
+    except Exception as e:  # noqa: BLE001
+        typer.secho(f"✗ {e}", fg="red", err=True)
+        raise typer.Exit(2) from e
+
+    def prog(ev: ProgressEvent):
+        if not json_out and ev.percent is not None:
+            typer.echo(f"\r  {ev.percent:5.1f}%  {ev.speed}  ETA {ev.eta}    ", nl=False)
+
+    orch.run(job, opts, on_progress=prog)
+    job = store.get(job.id)
+    if json_out:
+        typer.echo(json.dumps(job.to_dict(), ensure_ascii=False))
+    else:
+        typer.echo()
+        if job.state.value == "completed":
+            typer.secho(f"✓ {job.id[:8]}  {', '.join(job.files) or '(done)'}", fg="green")
+        else:
+            typer.secho(f"✗ {job.state.value}: {job.error}", fg="red", err=True)
+            raise typer.Exit(1)
+
+
+@app.command("list")
+def list_jobs(json_out: bool = typer.Option(False, "--json")):
+    """List jobs (most recent first)."""
+    jobs = _store().list()
+    if json_out:
+        typer.echo(json.dumps([j.to_dict() for j in jobs], ensure_ascii=False))
+        return
+    if not jobs:
+        typer.echo("(no jobs)")
+        return
+    for j in jobs:
+        typer.echo(f"{j.id[:8]}  {j.state.value:<13} {int(j.progress):3d}%  {j.url[:60]}")
+
+
+@app.command("rm")
+def rm(
+    job_id: str = typer.Argument(..., help="Job id (or prefix)"),
+    files: bool = typer.Option(False, "--files", help="Also delete downloaded files (inside the job's folder)"),
+):
+    """Remove a job from history, optionally deleting its files."""
+    store = _store()
+    all_jobs = store.list()
+    match = [j for j in all_jobs if j.id == job_id or j.id.startswith(job_id)]
+    if not match:
+        typer.secho("no such job", fg="red", err=True)
+        raise typer.Exit(1)
+    orch = Orchestrator(store)
+    for j in match:
+        orch.delete(j.id, with_files=files)
+    typer.secho(f"removed {len(match)} job(s){' + files' if files else ''}", fg="yellow")
+
+
+@app.command()
+def resume(json_out: bool = typer.Option(False, "--json")):
+    """Resume jobs left pending by an interrupted run."""
+    store = _store()
+    orch = Orchestrator(store)
+    done = orch.resume_all({})
+    if json_out:
+        typer.echo(json.dumps([j.to_dict() for j in done], ensure_ascii=False))
+    else:
+        typer.echo(f"resumed {len(done)} job(s)")
+
+
+@app.command()
+def doctor():
+    """Check the environment (engines present)."""
+    ok = True
+    for tool in ("yt-dlp", "ffmpeg"):
+        present = shutil.which(tool) is not None
+        ok = ok and present
+        mark = typer.style("✓", fg="green") if present else typer.style("✗", fg="red")
+        typer.echo(f"  {mark} {tool}")
+    typer.echo(f"\n  tarjim {__version__}")
+    raise typer.Exit(0 if ok else 1)
+
+
+@app.command()
+def web(
+    host: str = typer.Option("127.0.0.1", "--host"),
+    port: int = typer.Option(0, "--port", help="0 = pick a free port"),
+    out: str = typer.Option(".", "-o", "--out"),
+    no_open: bool = typer.Option(False, "--no-open"),
+    allow_lan: bool = typer.Option(False, "--allow-lan"),
+    password: str | None = typer.Option(None, "--password"),
+):
+    """Launch the local Web UI (127.0.0.1 only by default)."""
+    import secrets as _secrets
+    import socket
+    import threading
+    import webbrowser
+
+    import uvicorn
+
+    from .api.server import _is_local, create_app
+
+    if not _is_local(host) and not allow_lan:
+        typer.secho("Refusing non-local bind. Use --allow-lan with --password.", fg="red", err=True)
+        raise typer.Exit(2)
+    if allow_lan and not password:
+        typer.secho("--allow-lan requires --password.", fg="red", err=True)
+        raise typer.Exit(2)
+    if not port:
+        s = socket.socket()
+        s.bind((host, 0))
+        port = s.getsockname()[1]
+        s.close()
+    token = _secrets.token_urlsafe(24)
+    application = create_app(out_dir=out, token=token, port=port)
+    url = f"http://{host}:{port}/?token={token}"
+    typer.secho(f"Tarjim web → {url}", fg="green")
+    typer.echo("  (token required · strict CSP · Ctrl+C to stop)")
+    if not no_open and _is_local(host):
+        threading.Timer(0.7, lambda: webbrowser.open(url)).start()
+    uvicorn.run(application, host=host, port=port, log_level="warning")
+
+
+@app.command()
+def batch(
+    file: str = typer.Argument(..., help="A text file of URLs, one per line (# comments ok)"),
+    out: str = typer.Option(".", "-o", "--out"),
+    json_out: bool = typer.Option(False, "--json"),
+):
+    """Download every URL listed in a file."""
+    store = _store()
+    orch = Orchestrator(store, out)
+    urls = [ln.strip() for ln in Path(file).read_text(encoding="utf-8").splitlines()
+            if ln.strip() and not ln.strip().startswith("#")]
+    results = []
+    for u in urls:
+        try:
+            job = orch.add(u)
+            orch.run(job, {})
+            results.append(store.get(job.id).to_dict())
+        except Exception as e:  # noqa: BLE001
+            results.append({"url": u, "error": str(e)})
+    if json_out:
+        typer.echo(json.dumps(results, ensure_ascii=False))
+    else:
+        done = sum(1 for r in results if r.get("state") == "completed")
+        typer.secho(f"batch: {done}/{len(urls)} completed", fg="green" if done == len(urls) else "yellow")
+
+
+subs_app = typer.Typer(help="Channel/playlist/RSS subscriptions (auto-download new items).")
+app.add_typer(subs_app, name="subs")
+
+
+@subs_app.command("add")
+def subs_add(url: str, title: str = typer.Option("", "--title")):
+    """Subscribe to a channel/playlist/RSS URL."""
+    try:
+        s = SubscriptionManager(_store()).add(url, title)
+    except Exception as e:  # noqa: BLE001
+        typer.secho(f"✗ {e}", fg="red", err=True)
+        raise typer.Exit(2) from e
+    typer.secho(f"✓ subscribed {s.id[:8]}  {url}", fg="green")
+
+
+@subs_app.command("list")
+def subs_list(json_out: bool = typer.Option(False, "--json")):
+    """List subscriptions."""
+    subs = SubscriptionManager(_store()).list()
+    if json_out:
+        typer.echo(json.dumps([s.to_dict() for s in subs], ensure_ascii=False))
+        return
+    if not subs:
+        typer.echo("(no subscriptions)")
+        return
+    for s in subs:
+        typer.echo(f"{s.id[:8]}  {s.title or s.url}")
+
+
+@subs_app.command("rm")
+def subs_rm(sub_id: str):
+    """Remove a subscription."""
+    ok = SubscriptionManager(_store()).remove(sub_id)
+    typer.secho("removed" if ok else "no such subscription",
+                fg="yellow" if ok else "red", err=not ok)
+
+
+@subs_app.command("check")
+def subs_check(
+    download: bool = typer.Option(False, "--download", help="Queue new items for download"),
+    out: str = typer.Option(".", "-o", "--out"),
+    json_out: bool = typer.Option(False, "--json"),
+):
+    """Check all subscriptions for new items."""
+    store = _store()
+    mgr = SubscriptionManager(store, Orchestrator(store, out))
+    res = mgr.check_all(download=download)
+    total = sum(len(v) for v in res.values())
+    if json_out:
+        typer.echo(json.dumps(res, ensure_ascii=False))
+    else:
+        typer.echo(f"{total} new item(s){' downloaded' if download else ''}")
+
+
+@app.command()
+def tui(
+    out: str = typer.Option(".", "-o", "--out"),
+    lang: str = typer.Option("en", "--lang", help="UI language (en, ar, …)"),
+):
+    """Launch the terminal UI (Textual)."""
+    from .tui.app import run as run_tui
+    run_tui(out_dir=out, locale=lang)
+
+
+presets_app = typer.Typer(help="Saved download presets.")
+app.add_typer(presets_app, name="presets")
+
+
+@presets_app.command("list")
+def presets_list(json_out: bool = typer.Option(False, "--json")):
+    """List saved presets."""
+    items = _store().list_presets()
+    if json_out:
+        typer.echo(json.dumps({n: o for n, o in items}, ensure_ascii=False))
+        return
+    if not items:
+        typer.echo("(no presets)")
+        return
+    for name, o in items:
+        typer.echo(f"{name}: {', '.join(f'{k}={v}' for k, v in o.items())}")
+
+
+@presets_app.command("rm")
+def presets_rm(name: str):
+    """Remove a preset."""
+    ok = _store().remove_preset(name)
+    typer.secho("removed" if ok else "no such preset", fg="yellow" if ok else "red", err=not ok)
+
+
+@app.callback(invoke_without_command=True)
+def _main(version: bool = typer.Option(False, "--version")):
+    if version:
+        typer.echo(f"tarjim {__version__}")
+        raise typer.Exit()
+
+
+def main() -> None:
+    """Console-script entry point (`tarjim`)."""
+    app()
+
+
+if __name__ == "__main__":
+    app()

@@ -1,0 +1,40 @@
+/* Tarjim design tokens — generated from tokens.json (direction A: Ink & Gilt).
+   Dark = Ink & Gilt. Light = Warm Parchment. Default follows the system. */
+:root{
+  --font-display:Fraunces,"Cormorant Garamond","Hoefler Text",Georgia,serif;
+  --font-body:Inter,-apple-system,"Segoe UI",system-ui,sans-serif;
+  --font-ar:Amiri,"Readex Pro","Geeza Pro",serif;
+  --font-mono:"IBM Plex Mono",ui-monospace,"SF Mono",Menlo,monospace;
+
+  --size-xs:12px;--size-sm:13px;--size-base:15px;--size-lg:18px;--size-xl:22px;
+  --size-2xl:28px;--size-3xl:36px;--size-display:48px;
+  --space-1:4px;--space-2:8px;--space-3:12px;--space-4:16px;--space-5:24px;--space-6:32px;--space-7:48px;--space-8:64px;
+  --radius-sm:6px;--radius-md:10px;--radius-lg:14px;--radius-xl:18px;--radius-pill:999px;
+  --elev-1:0 1px 2px rgba(0,0,0,.20);
+  --elev-2:0 8px 24px -12px rgba(0,0,0,.45);
+  --elev-3:0 18px 40px -20px rgba(0,0,0,.60);
+  --dur-fast:120ms;--dur-base:200ms;--dur-slow:360ms;
+  --ease-standard:cubic-bezier(.2,.0,.0,1);--ease-emphasized:cubic-bezier(.2,.0,0,1.2);
+}
+
+/* Light mode (Warm Parchment) — the default base */
+:root,:root[data-theme="light"]{
+  --bg:#F6F1E7;--surface:#FBF7EF;--surface-2:#F1E9DA;--line:#E3D9C6;
+  --text:#1E1B16;--muted:#6B6252;--accent:#9C6B2E;--accent-2:#B5832E;--on-accent:#F6F1E7;
+  --success:#2F8F57;--warn:#9A6B16;--danger:#B23A3A;
+}
+/* Dark mode (Ink & Gilt) */
+:root[data-theme="dark"]{
+  --bg:#0E1420;--surface:#161E2E;--surface-2:#1E283A;--line:#2A3346;
+  --text:#ECE7DD;--muted:#9AA3B2;--accent:#C9A227;--accent-2:#E3C66B;--on-accent:#0E1420;
+  --success:#6FBF8B;--warn:#E3B23C;--danger:#E06C6C;
+}
+/* Follow system when no explicit data-theme is set */
+@media (prefers-color-scheme:dark){
+  :root:not([data-theme]){
+    --bg:#0E1420;--surface:#161E2E;--surface-2:#1E283A;--line:#2A3346;
+    --text:#ECE7DD;--muted:#9AA3B2;--accent:#C9A227;--accent-2:#E3C66B;--on-accent:#0E1420;
+    --success:#6FBF8B;--warn:#E3B23C;--danger:#E06C6C;
+  }
+}
+@media (prefers-reduced-motion:reduce){ *{animation:none!important;transition:none!important} }

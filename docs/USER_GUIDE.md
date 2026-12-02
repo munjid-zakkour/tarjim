@@ -1,0 +1,68 @@
+# Tarjim — User Guide
+
+> Rebuild in progress. Commands below reflect the `tarjim` CLI as it stands; the TUI and some P1 features are on the way.
+
+## 1. Install & check
+
+Requires Python ≥ 3.11 and `yt-dlp` + `ffmpeg` on your PATH.
+
+```bash
+pip install -e ".[web]"      # from a checkout (pipx install tarjim once published)
+tarjim doctor                # verifies yt-dlp and ffmpeg
+```
+
+## 2. The CLI
+
+```bash
+tarjim get "<URL>"                 # download a video (+ subtitles when available)
+tarjim get "<URL>" -o ~/Movies     # choose the output folder
+tarjim get "<URL>" -f "bestvideo+bestaudio"   # format selection
+tarjim get "<URL>" --audio         # audio only
+tarjim get "<URL>" -c firefox      # use cookies from your browser (opt-in)
+tarjim get "<URL>" --proxy socks5://127.0.0.1:9050
+tarjim get "<URL>" --json          # machine-readable output
+
+tarjim list                        # all jobs, newest first
+tarjim resume                      # resume jobs interrupted by a crash/restart
+tarjim rm <id>                     # remove a job from history
+tarjim rm <id> --files             # …and delete its files (inside the job folder only)
+```
+
+A direct media URL (e.g. a `.mp4`) uses the built-in HTTP downloader with **Range-based resume**; everything else goes through yt-dlp with `--continue`.
+
+## 3. The Web UI
+
+```bash
+tarjim web                 # opens http://127.0.0.1:<port>/?token=…
+tarjim web --no-open       # don't open a browser automatically
+```
+
+- Bound to **127.0.0.1 only**, protected by a **per-session token** (in the URL).
+- Paste a URL, press **Download** / Enter, watch progress, cancel in place.
+- Exposing it to your LAN is possible but gated: `tarjim web --allow-lan --password <pw>`.
+
+## 4. Pause / resume / cancel & delete modes
+
+- **Pause/resume/cancel** per job (and resume survives restarts via `.part` files + Range/`--continue`).
+- **Delete** has two scopes: *history only* (`tarjim rm <id>`) or *history **and** files* (`--files`). File deletion is confined to the job's own download folder (resolved real path), so it can never remove anything outside it.
+
+## 5. Cookies (opt-in, secure)
+
+Tarjim never uses cookies unless you ask. When a site needs your login, pass `-c firefox|chrome|safari|edge|brave` or a `cookies.txt`. Cookies are scoped to the job, never written to logs/history/telemetry.
+
+> **Chrome 127+ on Windows** uses App-Bound Encryption, so external tools often can't read its cookies, and Chrome locks its cookie DB while running. Prefer **Firefox** or an exported **cookies.txt**.
+
+## 6. Proxy / VPN
+
+Tarjim works with no proxy, a manual proxy (`--proxy http(s)://…` or `socks5://…`), your system proxy, or through a VPN. Network drops are retried with backoff and resumed.
+
+## 7. Languages
+
+Interface language follows your OS and can be switched; seven languages are supported (English, العربية, 简体中文, Español, Français, Türkçe, Deutsch) with full RTL for Arabic.
+
+## 8. Troubleshooting
+
+- **`yt-dlp`/`ffmpeg` not found** → `tarjim doctor`, then install them (`brew install yt-dlp ffmpeg`, or your package manager).
+- **403 / bot check** → try `-c firefox` (your own login) or a proxy.
+- **Arabic subtitles look broken** → ensure your ffmpeg has `libass` (`tarjim doctor` checks this).
+- **A download won't resume** → check the `.part` file is still in the output folder; `tarjim resume`.

@@ -1,0 +1,119 @@
+"""FastAPI app for the local Web UI.
+
+Security (audit M1):
+  * bound to 127.0.0.1 by default (see the `web` CLI command);
+  * every /api/* call needs the per-session token (constant-time compare);
+  * Host and Origin must be loopback — DNS-rebinding / cross-site defense;
+  * strict Content-Security-Policy (no inline scripts) + hardening headers.
+"""
+from __future__ import annotations
+
+import secrets
+import threading
+from urllib.parse import urlsplit
+
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse
+
+from ..core.orchestrator import Orchestrator
+from ..store import Store, default_db_path
+from .page import APP_JS, render_index
+
+_CSP = ("default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
+        "img-src 'self' data:; connect-src 'self'; base-uri 'none'; "
+        "form-action 'none'; frame-ancestors 'none'")
+_LOOPBACK = {"127.0.0.1", "localhost", "::1"}
+
+
+def _is_local(hostvalue: str) -> bool:
+    if not hostvalue:
+        return False
+    hn = hostvalue.rsplit(":", 1)[0].strip("[]") if ":" in hostvalue else hostvalue
+    return hn in _LOOPBACK
+
+
+def create_app(out_dir: str = ".", token: str | None = None,
+               db_path=None, port: int = 8770) -> FastAPI:
+    token = token or secrets.token_urlsafe(24)
+    db_path = db_path if db_path is not None else default_db_path()
+    app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
+    cancels: dict[str, threading.Event] = {}
+
+    def check_host_origin(request: Request) -> None:
+        if not _is_local(request.headers.get("host", "")):
+            raise HTTPException(403, "non-local Host rejected")
+        origin = request.headers.get("origin")
+        if origin and not _is_local(urlsplit(origin).netloc):
+            raise HTTPException(403, "cross-origin rejected")
+
+    def require_auth(request: Request) -> None:
+        check_host_origin(request)
+        tok = request.headers.get("x-tarjim-token") or request.query_params.get("token")
+        if not tok or not secrets.compare_digest(tok, token):
+            raise HTTPException(401, "unauthorized")
+
+    @app.middleware("http")
+    async def _headers(request: Request, call_next):
+        resp = await call_next(request)
+        resp.headers["Content-Security-Policy"] = _CSP
+        resp.headers["X-Content-Type-Options"] = "nosniff"
+        resp.headers["Referrer-Policy"] = "no-referrer"
+        resp.headers["X-Frame-Options"] = "DENY"
+        return resp
+
+    @app.get("/", response_class=HTMLResponse)
+    def index(request: Request):
+        check_host_origin(request)
+        return HTMLResponse(render_index(token))
+
+    @app.get("/app.js")
+    def appjs(request: Request):
+        check_host_origin(request)
+        return PlainTextResponse(APP_JS, media_type="application/javascript")
+
+    @app.get("/api/jobs")
+    def list_jobs(request: Request):
+        require_auth(request)
+        with Store(db_path) as st:
+            return {"jobs": [j.to_dict() for j in st.list()]}
+
+    @app.post("/api/jobs")
+    async def create_job(request: Request):
+        require_auth(request)
+        data = await request.json()
+        url = (data or {}).get("url", "")
+        with Store(db_path) as st:
+            orch = Orchestrator(st, out_dir)
+            try:
+                job = orch.add(url)
+            except Exception as e:  # noqa: BLE001 (unsafe/invalid url)
+                raise HTTPException(400, str(e)) from e
+        opts = {}
+        if data.get("format"):
+            opts["format_sel"] = data["format"]
+        if data.get("audio"):
+            opts["audio_only"] = True
+        for k in ("cookies", "proxy", "name"):
+            if data.get(k):
+                opts[k] = data[k]
+        ev = threading.Event()
+        cancels[job.id] = ev
+
+        def _work():
+            with Store(db_path) as st2:
+                Orchestrator(st2, out_dir).run(job, opts, cancel=ev)
+
+        threading.Thread(target=_work, daemon=True).start()
+        return JSONResponse(job.to_dict())
+
+    @app.post("/api/jobs/{job_id}/cancel")
+    def cancel_job(job_id: str, request: Request):
+        require_auth(request)
+        ev = cancels.get(job_id)
+        if ev:
+            ev.set()
+        return {"ok": True}
+
+    app.state.token = token
+    app.state.port = port
+    return app
