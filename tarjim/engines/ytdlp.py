@@ -50,6 +50,10 @@ class YtDlpEngine:
             flags.append("--no-playlist")
         if opts.get("format_sel"):
             flags += ["-f", str(opts["format_sel"])]
+        elif opts.get("max_height"):
+            h = int(opts["max_height"])
+            flags += ["-f", (f"bv*[height<={h}][ext=mp4]+ba[ext=m4a]/"
+                             f"bv*[height<={h}]+ba/b[height<={h}]/b")]
         if opts.get("audio_only"):
             flags += ["-x", "--audio-format", str(opts.get("audio_format", "mp3"))]
 

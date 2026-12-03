@@ -45,6 +45,7 @@ def get(
     dual_burn: str | None = typer.Option(None, "--dual-burn", help="Burn two languages, e.g. ar+en (bottom+top)"),
     crf: int | None = typer.Option(None, "--crf", help="Burn quality (lower = better, default 18)"),
     max_size: float | None = typer.Option(None, "--max-size", help="Cap burned file size in MB"),
+    max_height: int | None = typer.Option(None, "--max-height", help="Resolution cap, e.g. 1080 or 720"),
     sponsorblock: bool = typer.Option(False, "--sponsorblock", help="Mark SponsorBlock segments"),
     sponsorblock_remove: bool = typer.Option(False, "--sponsorblock-remove", help="Remove segments"),
     clip: str | None = typer.Option(None, "--clip", help="Trim range START-END, e.g. 0:30-1:00"),
@@ -72,6 +73,7 @@ def get(
         po_token=po_token, extractor_args=(extractor_args or None),
         subtitles=subs, sub_langs=sub_langs, embed_subs=embed_subs, auto_subs=auto_subs,
         burn=burn, burn_lang=burn_lang, dual_burn=dual_burn, crf=crf, max_size=max_size,
+        max_height=max_height,
         sponsorblock_mark=(True if sponsorblock else None),
         sponsorblock_remove=(True if sponsorblock_remove else None),
         clip=clip, embed_chapters=chapters, thumbnail=thumbnail, metadata=metadata,
@@ -81,7 +83,12 @@ def get(
     )
     opts = {k: v for k, v in raw.items() if v}
     if preset:
-        opts = {**(store.get_preset(preset) or {}), **opts}   # explicit flags win
+        from .core.presets import resolve as _resolve_preset
+        base = _resolve_preset(preset, store)
+        if base is None:
+            typer.secho(f"✗ unknown preset '{preset}'", fg="red", err=True)
+            raise typer.Exit(2)
+        opts = {**base, **opts}   # explicit flags win
     if save_preset:
         store.save_preset(save_preset, opts)
         if not json_out:
@@ -179,6 +186,17 @@ def doctor():
         present = shutil.which(tool) is not None
         mark = typer.style("✓", fg="green") if present else typer.style("–", fg="yellow")
         typer.echo(f"  {mark} {tool} (optional)")
+
+    # Subtitle burning needs libass + an Arabic-capable font (warn, don't fail).
+    if shutil.which("ffmpeg"):
+        from .core import burn as _burn
+        libass = _burn.has_libass()
+        mark = typer.style("✓", fg="green") if libass else typer.style("–", fg="yellow")
+        typer.echo(f"  {mark} ffmpeg libass (subtitle burning)")
+        fonts = _burn.arabic_fonts_installed()
+        mark = typer.style("✓", fg="green") if fonts else typer.style("–", fg="yellow")
+        shown = ", ".join(fonts[:4]) if fonts else "none found — burned Arabic may show □□□"
+        typer.echo(f"  {mark} Arabic fonts: {shown}")
     typer.echo(f"\n  tarjim {__version__}")
     raise typer.Exit(0 if ok else 1)
 
@@ -394,16 +412,20 @@ app.add_typer(presets_app, name="presets")
 
 @presets_app.command("list")
 def presets_list(json_out: bool = typer.Option(False, "--json")):
-    """List saved presets."""
-    items = _store().list_presets()
+    """List presets (built-in and saved)."""
+    from .core.presets import BUILTIN
+    saved = dict(_store().list_presets())
     if json_out:
-        typer.echo(json.dumps({n: o for n, o in items}, ensure_ascii=False))
+        typer.echo(json.dumps({"builtin": BUILTIN, "saved": saved}, ensure_ascii=False))
         return
-    if not items:
-        typer.echo("(no presets)")
-        return
-    for name, o in items:
-        typer.echo(f"{name}: {', '.join(f'{k}={v}' for k, v in o.items())}")
+    typer.secho("built-in:", bold=True)
+    for name, o in BUILTIN.items():
+        typer.echo(f"  {name}: {', '.join(f'{k}={v}' for k, v in o.items())}")
+    typer.secho("saved:", bold=True)
+    for name, o in (saved.items() or []):
+        typer.echo(f"  {name}: {', '.join(f'{k}={v}' for k, v in o.items())}")
+    if not saved:
+        typer.echo("  (none)")
 
 
 @presets_app.command("rm")

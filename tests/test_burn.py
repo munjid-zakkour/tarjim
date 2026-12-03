@@ -119,3 +119,34 @@ def test_orchestrator_burn_selects_and_appends(tmp_path, monkeypatch):
 
         orch.run(orch.add("https://x.com/v"), {"burn": True, "dual_burn": "ar+en"})
         assert calls["primary"].endswith(".ar.srt") and calls["secondary"].endswith(".en.srt")
+
+
+# ---- presets, max-height, doctor helpers -------------------------------------
+
+def test_builtin_presets_and_store_override():
+    from tarjim.core.presets import BUILTIN, resolve
+    from tarjim.store import Store
+
+    assert BUILTIN["whatsapp"]["max_size"] == 64 and BUILTIN["whatsapp"]["burn"] is True
+    assert BUILTIN["study"]["burn"] and BUILTIN["study"]["embed_subs"]  # both modes
+    with Store(":memory:") as st:
+        assert resolve("social", st) == BUILTIN["social"]        # built-in when unsaved
+        st.save_preset("social", {"crf": 10})
+        assert resolve("social", st) == {"crf": 10}              # saved overrides built-in
+        assert resolve("nope", st) is None
+
+
+def test_max_height_builds_capped_format():
+    from tarjim.engines.ytdlp import YtDlpEngine
+    argv, _ = YtDlpEngine()._build("https://x.com/v", "/tmp", {"max_height": 720})
+    i = argv.index("-f")
+    assert "height<=720" in argv[i + 1]
+    # an explicit format wins over the cap
+    argv2, _ = YtDlpEngine()._build("https://x.com/v", "/tmp",
+                                    {"max_height": 720, "format_sel": "bestaudio"})
+    assert argv2[argv2.index("-f") + 1] == "bestaudio"
+
+
+def test_doctor_helpers_do_not_crash():
+    assert isinstance(burn.has_libass(), bool)
+    assert isinstance(burn.arabic_fonts_installed(), list)

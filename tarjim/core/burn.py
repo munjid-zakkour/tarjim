@@ -12,7 +12,9 @@ ASS colours are **BGR**, not RGB: ``&HAABBGGRR``. White is ``&H00FFFFFF``.
 """
 from __future__ import annotations
 
+import os
 import subprocess
+import sys
 from pathlib import Path
 
 # Default subtitle appearance. Override any key via the ``style`` argument.
@@ -35,6 +37,46 @@ _HWENC = {
     "vaapi": "h264_vaapi",
     "amf": "h264_amf",
 }
+
+
+# Arabic-capable fonts worth looking for (burning needs one with Arabic glyphs).
+ARABIC_FONTS = ("Amiri", "Cairo", "Tajawal", "Noto Naskh Arabic", "Noto Sans Arabic",
+                "Geeza Pro", "Scheherazade", "Noto Kufi Arabic")
+
+
+def has_libass() -> bool:
+    """ffmpeg must expose the `ass` filter (libass) to burn with shaping=complex."""
+    r = subprocess.run(["ffmpeg", "-hide_banner", "-filters"], capture_output=True, text=True)
+    return " ass " in (r.stdout or "")
+
+
+def _font_dirs() -> list[Path]:
+    home = Path.home()
+    if sys.platform == "darwin":
+        return [home / "Library/Fonts", Path("/Library/Fonts"), Path("/System/Library/Fonts")]
+    if sys.platform.startswith("win"):
+        return [Path(os.environ.get("WINDIR", "C:/Windows")) / "Fonts"]
+    return [home / ".fonts", home / ".local/share/fonts",
+            Path("/usr/share/fonts"), Path("/usr/local/share/fonts")]
+
+
+def arabic_fonts_installed() -> list[str]:
+    """Names from ARABIC_FONTS whose font file is present on this system."""
+    wanted = {f.lower().replace(" ", ""): f for f in ARABIC_FONTS}
+    found: list[str] = []
+    for d in _font_dirs():
+        if not d.exists():
+            continue
+        try:
+            for f in d.rglob("*"):
+                if f.suffix.lower() in (".ttf", ".otf", ".ttc"):
+                    stem = f.stem.lower().replace(" ", "")
+                    for key, name in wanted.items():
+                        if key in stem and name not in found:
+                            found.append(name)
+        except OSError:
+            continue
+    return found
 
 
 def _ffmpeg(*args: str) -> int:
