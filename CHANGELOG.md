@@ -5,6 +5,16 @@ All notable changes to this project are documented here. The format follows
 [Semantic Versioning](https://semver.org/). Commits use
 [Conventional Commits](https://www.conventionalcommits.org/).
 
+## [Unreleased]
+
+### Added
+- **Subtitles:** `--ensure-arabic` / `--no-ensure-arabic` (default from `tarjim config ensure_arabic on|off`) guarantees an Arabic `.srt`: existing captions are translated offline (argos); with none, `whisper-cli -l auto` transcribes and non-Arabic speech is translated, keeping the original transcript. Missing tools degrade to a warning, never a failed job.
+- **Web:** *Auto Arabic subtitles* checkbox (initial state follows the config default).
+- **CLI:** `tarjim config KEY [VALUE]` to show/change defaults.
+
+### Fixed
+- Offline translation no longer aborts the process when argostranslate's spaCy auto-download calls `sys.exit()` (PEP 668 environments).
+
 ## [2.0.0] — 2026-12-03 (stable "Tarjim")
 
 First stable release of the rebuilt tool. Builds on `2.0.0-rc.2` with the

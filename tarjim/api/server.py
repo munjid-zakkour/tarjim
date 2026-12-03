@@ -17,7 +17,7 @@ from urllib.parse import urlsplit
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse, StreamingResponse
 
-from ..core.orchestrator import Orchestrator
+from ..core.orchestrator import _TRUE, Orchestrator
 from ..store import Store, default_db_path
 from .page import APP_JS, render_index
 
@@ -73,7 +73,9 @@ def create_app(out_dir: str = ".", token: str | None = None,
     @app.get("/", response_class=HTMLResponse)
     def index(request: Request):
         check_host_origin(request)
-        return HTMLResponse(render_index(token))
+        with Store(db_path) as st:
+            ensure_ar = (st.get_setting("ensure_arabic") or "") in _TRUE
+        return HTMLResponse(render_index(token, ensure_arabic=ensure_ar))
 
     @app.get("/app.js")
     def appjs(request: Request):
@@ -112,6 +114,8 @@ def create_app(out_dir: str = ".", token: str | None = None,
             opts["format_sel"] = data["format"]
         if data.get("audio"):
             opts["audio_only"] = True
+        if "ensure_arabic" in data:  # the page sends an explicit on/off
+            opts["ensure_arabic"] = data["ensure_arabic"] is True
         for k in ("cookies", "proxy", "name"):
             if data.get(k):
                 opts[k] = data[k]

@@ -65,14 +65,18 @@ class YtDlpEngine:
 
         # Subtitles (Tarjim heritage). Burning needs SRT sidecars next to the
         # video, so it forces --write-subs --convert-subs srt regardless of embed.
+        # --ensure-arabic needs them too (an existing caption is translated, not re-transcribed).
         burn = opts.get("burn")
-        if opts.get("subtitles") or opts.get("embed_subs") or opts.get("sub_langs") or burn:
-            default_langs = "ar.*,en.*" if burn else "all"
+        srt = burn or opts.get("ensure_arabic")
+        if opts.get("subtitles") or opts.get("embed_subs") or opts.get("sub_langs") or srt:
+            default_langs = "ar.*,en.*" if srt else "all"
             flags += ["--sub-langs", str(opts.get("sub_langs") or default_langs)]
             if opts.get("auto_subs"):
                 flags.append("--write-auto-subs")
-            if burn:
+            if srt:
                 flags += ["--write-subs", "--convert-subs", "srt"]
+                if opts.get("embed_subs") and not burn:  # with --write-subs yt-dlp keeps the sidecars
+                    flags.append("--embed-subs")
             else:
                 flags.append("--embed-subs" if opts.get("embed_subs") else "--write-subs")
             if opts.get("sub_format") and not burn:

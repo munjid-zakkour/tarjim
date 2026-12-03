@@ -1,6 +1,6 @@
 """Tarjim CLI (Typer).
 
-Commands: get · batch · list · rm · resume · subs · doctor · web.
+Commands: get · batch · list · rm · resume · subs · config · doctor · web.
 ``--json`` gives machine output.
 """
 from __future__ import annotations
@@ -54,6 +54,10 @@ def get(
     sub_size: int | None = typer.Option(None, "--sub-size", help="Burned subtitle font size"),
     sub_file: str | None = typer.Option(None, "--sub-file", help="External subtitle to burn: [LANG=]PATH_OR_URL"),
     translate: str | None = typer.Option(None, "--translate", help="Translate subtitles to LANG offline (argos), then burn"),
+    ensure_arabic: bool | None = typer.Option(
+        None, "--ensure-arabic/--no-ensure-arabic",
+        help="Make sure an Arabic .srt exists: translate captions offline, else Whisper "
+             "(default: `tarjim config ensure_arabic`)"),
     whisper: bool = typer.Option(False, "--whisper", help="If no subtitles exist, generate them locally then burn"),
     whisper_lang: str | None = typer.Option(None, "--whisper-lang", help="Whisper language (default ar)"),
     whisper_model: str | None = typer.Option(None, "--whisper-model", help="Whisper model (default base)"),
@@ -96,6 +100,8 @@ def get(
         live=live, hwaccel=hwaccel, loudnorm=loudnorm,
     )
     opts = {k: v for k, v in raw.items() if v}
+    if ensure_arabic is not None:  # keep an explicit off (unset -> the config default applies)
+        opts["ensure_arabic"] = ensure_arabic
     if preset:
         from .core.presets import resolve as _resolve_preset
         base = _resolve_preset(preset, store)
@@ -125,6 +131,8 @@ def get(
         typer.echo()
         if job.state.value == "completed":
             typer.secho(f"✓ {job.id[:8]}  {', '.join(job.files) or '(done)'}", fg="green")
+            if job.error:  # post-processing warning (burn / Arabic subtitles)
+                typer.secho(f"! {job.error}", fg="yellow", err=True)
         else:
             typer.secho(f"✗ {job.state.value}: {job.error}", fg="red", err=True)
             raise typer.Exit(1)
@@ -185,6 +193,29 @@ def resume(json_out: bool = typer.Option(False, "--json")):
         typer.echo(json.dumps([j.to_dict() for j in done], ensure_ascii=False))
     else:
         typer.echo(f"resumed {len(done)} job(s)")
+
+
+_SETTINGS = {"ensure_arabic": ("on", "off")}   # key -> allowed values; unset means off
+
+
+@app.command()
+def config(
+    key: str = typer.Argument(..., help="Setting name: ensure_arabic"),
+    value: str | None = typer.Argument(None, help="New value (on|off); omit to show it"),
+):
+    """Show or change a default, e.g. `tarjim config ensure_arabic on`."""
+    if key not in _SETTINGS:
+        typer.secho(f"✗ unknown setting '{key}' (known: {', '.join(_SETTINGS)})", fg="red", err=True)
+        raise typer.Exit(2)
+    store = _store()
+    if value is None:
+        typer.echo(store.get_setting(key) or "off")
+        return
+    if value not in _SETTINGS[key]:
+        typer.secho(f"✗ {key} must be one of: {'|'.join(_SETTINGS[key])}", fg="red", err=True)
+        raise typer.Exit(2)
+    store.set_setting(key, value)
+    typer.secho(f"✓ {key} = {value}", fg="green")
 
 
 @app.command()

@@ -132,11 +132,14 @@ def translate_file(src_path, out_path, from_lang: str, to_lang: str) -> bool:
     if not cues:
         return False
     out: list[Cue] = []
-    for c in cues:
-        try:
-            t = tr.translate(c.text.replace("\n", " "))
-        except Exception:  # noqa: BLE001 (keep original on a per-cue failure)
-            t = c.text
-        out.append(Cue(c.start, c.end, t))
+    try:
+        for c in cues:
+            try:
+                t = tr.translate(c.text.replace("\n", " "))
+            except Exception:  # noqa: BLE001 (keep original on a per-cue failure)
+                t = c.text
+            out.append(Cue(c.start, c.end, t))
+    except SystemExit:  # argos' spaCy auto-download shells out to pip and sys.exit()s on failure
+        return False
     Path(out_path).write_text(format_srt(out), encoding="utf-8")
     return True

@@ -30,6 +30,8 @@ h1{font-family:"Hoefler Text",Georgia,serif;font-size:30px;font-weight:600}
 .pbar i{display:block;height:100%;background:linear-gradient(90deg,var(--accent),var(--accent2));transition:width .3s}
 .x{color:var(--muted);cursor:pointer;background:none;border:1px solid var(--line);border-radius:8px;
  padding:3px 10px;font-size:12px}
+.opt{display:flex;align-items:center;gap:8px;color:var(--muted);font-size:13px;margin:-12px 0 20px}
+.opt input{accent-color:var(--accent);width:16px;height:16px}
 .empty{color:var(--muted);text-align:center;padding:30px}
 .err{color:var(--danger);font-size:12px;margin-top:6px}
 :focus-visible{outline:2px solid var(--accent2);outline-offset:2px}
@@ -50,8 +52,9 @@ _MARK = ('<svg width="26" height="26" viewBox="0 0 64 64">'
          '<circle cx="46" cy="47.6" r="2.1" fill="#0E1420" opacity=".5"/></svg>')
 
 
-def render_index(token: str) -> str:
+def render_index(token: str, ensure_arabic: bool = False) -> str:
     tok = html.escape(token, quote=True)
+    checked = " checked" if ensure_arabic else ""
     return f"""<!DOCTYPE html>
 <html lang="ar" dir="rtl"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
@@ -65,6 +68,8 @@ def render_index(token: str) -> str:
     <input id="url" type="text" placeholder="ألصق رابط فيديو… / Paste a URL…" dir="ltr">
     <button id="go">تنزيل</button>
   </div>
+  <label class="opt"><input id="ar" type="checkbox"{checked}>
+    ترجمة عربية تلقائية إن لم توجد · Auto Arabic subtitles if missing</label>
   <div id="jobs"><div class="empty">لا تنزيلات بعد · No downloads yet</div></div>
 </div>
 <script src="/app.js"></script></body></html>"""
@@ -105,7 +110,7 @@ async function tick(){ try{ const d = await jget('/api/jobs'); render(d.jobs||[]
 $('go').onclick = async ()=>{
   const url = $('url').value.trim(); if(!url) return;
   $('url').value='';
-  try{ await jpost('/api/jobs',{url}); }catch(e){}
+  try{ await jpost('/api/jobs',{url, ensure_arabic: $('ar').checked}); }catch(e){}
   tick();
 };
 $('url').addEventListener('keydown', e=>{ if(e.key==='Enter') $('go').click(); });

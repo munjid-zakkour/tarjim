@@ -27,6 +27,22 @@ def _sub_lang_of(path: Path) -> str:
     return m.group(1).lower() if m else "und"
 
 
+def _find_video(files: list[str]) -> Path | None:
+    return next((Path(f) for f in files if Path(f).suffix.lower() in _VIDEO_EXT
+                 and Path(f).exists()), None)
+
+
+def _sidecars(video: Path) -> dict[str, Path]:
+    """The video's .srt sidecars by language (first file per language wins)."""
+    by_lang: dict[str, Path] = {}
+    for s in sorted(video.parent.glob(glob.escape(video.stem) + "*.srt")):
+        by_lang.setdefault(_sub_lang_of(s), s)
+    return by_lang
+
+
+_TRUE = {"on", "1", "true", "yes"}
+
+
 def _load_sub_file(spec: str, dest_dir: str) -> tuple[str, Path] | None:
     """Fetch/convert an external subtitle given as ``[LANG=]PATH_OR_URL``.
 
@@ -98,6 +114,8 @@ class Orchestrator:
         return self.store.save(job)
 
     def run(self, job: Job, opts: dict, on_progress=None, cancel=None) -> Job:
+        if "ensure_arabic" not in opts:  # explicit per-run choice wins over `tarjim config`
+            opts = {**opts, "ensure_arabic": (self.store.get_setting("ensure_arabic") or "") in _TRUE}
         engine = self.select_engine(job.url, opts)
         job.engine = engine.name
         try:
@@ -125,6 +143,14 @@ class Orchestrator:
             job.files = res.files
             job.transition(JobState.POSTPROCESSING)
             self.store.save(job)
+            if opts.get("ensure_arabic") and not opts.get("audio_only"):
+                try:
+                    added, warning = self._ensure_arabic(res.files, opts)
+                    job.files = job.files + added
+                    if warning:
+                        job.error = warning
+                except Exception as e:  # noqa: BLE001 (best-effort: never fail the download)
+                    job.error = f"no Arabic subtitles: {e}"
             if opts.get("burn"):
                 try:
                     burned = self._burn(res.files, opts)
@@ -145,6 +171,49 @@ class Orchestrator:
             self.store.save(job)
         return job
 
+    def _ensure_arabic(self, files: list[str], opts: dict) -> tuple[list[str], str]:
+        """Make sure an Arabic .srt sits next to the video, cheapest path first:
+        Arabic already there -> nothing; other captions -> translate offline;
+        none -> Whisper (auto-detect), translating unless the speech is Arabic
+        (the original-language transcript is kept too). Returns (new files, warning)."""
+        import shutil
+        import tempfile
+
+        from . import subs as subs_mod
+        from . import transcribe
+
+        video = _find_video(files)
+        if not video:
+            return [], ""
+        by_lang = _sidecars(video)
+        if "ar" in by_lang:
+            return [], ""
+        added: list[str] = []
+        if by_lang:
+            src_lang = "en" if "en" in by_lang else next(iter(by_lang))
+            src = by_lang[src_lang]
+        else:
+            m = opts.get("whisper_model")  # a ggml .bin path overrides the default model
+            scratch = tempfile.mkdtemp(prefix="tarjim_whisper_")
+            try:
+                srt, src_lang = transcribe.whisper_cpp(
+                    video, scratch, model=m if m and Path(m).expanduser().is_file() else None)
+                src = video.with_name(f"{video.stem}.{src_lang}.srt")
+                shutil.move(str(srt), src)
+            except RuntimeError as e:
+                return [], f"no Arabic subtitles: {e}"
+            finally:
+                shutil.rmtree(scratch, ignore_errors=True)
+            added.append(str(src))
+            if src_lang == "ar":
+                return added, ""
+        ar = video.with_name(f"{video.stem}.ar.srt")
+        frm = src_lang if src_lang != "und" else "en"
+        if subs_mod.translate_file(src, ar, frm, "ar"):
+            return [str(ar)] + added, ""
+        return added, (f"no Arabic subtitles: offline translation {frm}→ar unavailable — "
+                       f"pip install 'tarjim[translate]' and install the argos {frm}→ar model")
+
     def _burn(self, files: list[str], opts: dict) -> str | None:
         """Burn subtitles into the downloaded video (Arabic shaping). Returns the
         burned file path, or None if there is no video or no usable subtitle."""
@@ -154,16 +223,13 @@ class Orchestrator:
         from . import burn as burn_mod
         from . import subs as subs_mod
 
-        video = next((Path(f) for f in files if Path(f).suffix.lower() in _VIDEO_EXT
-                      and Path(f).exists()), None)
+        video = _find_video(files)
         if not video:
             return None
 
         scratch = tempfile.mkdtemp(prefix="tarjim_sub_")
         try:
-            by_lang: dict[str, Path] = {}
-            for s in sorted(video.parent.glob(glob.escape(video.stem) + "*.srt")):
-                by_lang.setdefault(_sub_lang_of(s), s)
+            by_lang = _sidecars(video)
             # external subtitle(s) (--sub-file / course subs) override same-lang platform subs
             sf = opts.get("sub_file")
             for spec in (sf if isinstance(sf, list) else [sf] if sf else []):

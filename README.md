@@ -73,11 +73,28 @@ tarjim get "https://example.com/video" -o ~/Downloads
 tarjim get "URL" --audio                 # audio only
 tarjim get "URL" --burn                  # burn Arabic subtitles in (correct ass shaping)
 tarjim get "URL" --dual-burn ar+en       # burn two languages (Arabic bottom, English top)
+tarjim get "URL" --ensure-arabic         # no Arabic subtitles? translate captions, else Whisper + translate
+tarjim config ensure_arabic on           # ...make that the default (--no-ensure-arabic skips it once)
 tarjim list                              # your downloads
 tarjim resume                            # resume interrupted jobs
 tarjim web                               # open the local Web UI
 tarjim doctor                            # check yt-dlp / ffmpeg
 ```
+
+### Auto Arabic subtitles
+
+`--ensure-arabic` (or the *Auto Arabic subtitles* checkbox in the Web UI, which starts from the
+`tarjim config ensure_arabic` default) guarantees a `NAME.ar.srt` next to each downloaded video:
+
+1. an Arabic track already exists → nothing to do;
+2. captions in another language exist (English preferred) → translated offline to Arabic;
+3. no captions → transcribed locally with `whisper-cli -l auto`; Arabic speech is kept as is,
+   anything else is translated, and the original-language `.srt` is kept too.
+
+Needs `whisper-cli` (`brew install whisper-cpp`) with `~/models/ggml-large-v3.bin` (or pass a
+`.bin` path via `--whisper-model`), and `pip install "tarjim[translate]"` plus the argos
+`<lang>→ar` model. If any piece is missing the download still succeeds, with a warning and no
+Arabic track. Output is machine quality — review before publishing.
 
 ## Documentation
 
