@@ -41,14 +41,19 @@ pip install "tarjim[web]"                     # يشمل واجهة الويب �
 brew install munjid-zakkour/tarjim/tarjim     # macOS / Linux
 ```
 
-**استخدمه دون تثبيت** — شغّل واجهة الويب مباشرةً من الذاكرة المؤقتة، وتُفتح في متصفّحك:
+**استخدمه دون تثبيت** — بلا `pip install` وبلا بيئة افتراضية تُفعّلها. يبني `uvx`/`pipx run` ترجِم
+ويشغّله في بيئة مؤقّتة فوراً (يلزم Python ≥ 3.11 و`yt-dlp`/`ffmpeg`):
 
 ```bash
-uvx --from "tarjim[web]" tarjim web           # عبر uv
-pipx run --spec "tarjim[web]" tarjim web      # عبر pipx
+uvx --from "tarjim[web]" tarjim web           # واجهة الويب، تُفتح في متصفّحك
+uvx --from tarjim tarjim get "الرابط" --burn  # أو أيّ أمر في سطر الأوامر
+pipx run --spec "tarjim[web]" tarjim web      # نفسه عبر pipx
 ```
 
-تُفتح على `http://127.0.0.1:<المنفذ>` (محليًّا فقط، مع توكن وصول في الرابط). أضِف `--port 8765` لرابط ثابت.
+تُفتح واجهة الويب على `http://127.0.0.1:<المنفذ>` (محليًّا فقط، مع توكن وصول في الرابط). أضِف `--port 8765` لرابط ثابت.
+
+> يعتمد ترجِم على `yt-dlp` و`ffmpeg` وحزم `typer`/`fastapi`، فهو — بخلاف سكربت يعتمد المكتبة القياسية
+> وحدها — ليس ملفّاً واحداً تنسخه؛ و`uvx` هو المكافئ: أمر واحد دون أيّ تثبيت.
 
 ### الحذف
 
@@ -71,6 +76,10 @@ rm -rf "$HOME/.local/share/tarjim"                  # Linux
 ```bash
 tarjim get "https://example.com/video" -o ~/Downloads
 tarjim get "الرابط" --audio              # صوت فقط
+tarjim get "الرابط" --burn               # حرق الترجمة العربية داخل الفيديو (تشكيل صحيح)
+tarjim get "الرابط" --dual-burn ar+en    # حرق لغتين (العربية أسفل، الإنجليزية أعلى)
+tarjim playlist "الرابط" --limit 10      # تنزيل قائمة تشغيل/قناة كاملة (أول 10)
+tarjim get "الرابط" --dry-run            # طباعة أمر التنزيل دون تشغيله
 tarjim list                              # تنزيلاتك
 tarjim resume                            # استئناف المهام المتوقّفة
 tarjim web                               # فتح واجهة الويب المحلية

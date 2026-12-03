@@ -41,14 +41,19 @@ pip install "tarjim[web]"                     # includes the local Web UI
 brew install munjid-zakkour/tarjim/tarjim     # macOS / Linux
 ```
 
-**Use it without installing** — run the Web UI straight from a cache; it opens in your browser:
+**Use it without installing** — no `pip install`, no virtualenv to activate. `uvx`/`pipx run`
+build and run Tarjim in a throwaway environment on the fly (Python ≥ 3.11, plus `yt-dlp`/`ffmpeg`):
 
 ```bash
-uvx --from "tarjim[web]" tarjim web           # with uv
-pipx run --spec "tarjim[web]" tarjim web      # with pipx
+uvx --from "tarjim[web]" tarjim web           # the local Web UI, opens in your browser
+uvx --from tarjim tarjim get "URL" --burn     # or any CLI command
+pipx run --spec "tarjim[web]" tarjim web      # same, with pipx
 ```
 
-It opens at `http://127.0.0.1:<port>` (loopback only, access token in the URL). Add `--port 8765` for a fixed link.
+The Web UI opens at `http://127.0.0.1:<port>` (loopback only, access token in the URL). Add `--port 8765` for a fixed link.
+
+> Tarjim builds on `yt-dlp` + `ffmpeg` and the `typer`/`fastapi` stack, so — unlike a single stdlib
+> script — it isn't one file you copy around; `uvx` is the equivalent: one command, nothing installed.
 
 ### Uninstall
 
@@ -71,11 +76,32 @@ rm -rf "$HOME/.local/share/tarjim"                  # Linux
 ```bash
 tarjim get "https://example.com/video" -o ~/Downloads
 tarjim get "URL" --audio                 # audio only
+tarjim get "URL" --burn                  # burn Arabic subtitles in (correct ass shaping)
+tarjim get "URL" --dual-burn ar+en       # burn two languages (Arabic bottom, English top)
+tarjim get "URL" --ensure-arabic         # no Arabic subtitles? translate captions, else Whisper + translate
+tarjim config ensure_arabic on           # ...make that the default (--no-ensure-arabic skips it once)
+tarjim playlist "URL" --limit 10         # download a whole playlist/channel (first 10)
+tarjim get "URL" --dry-run               # print the download command without running it
 tarjim list                              # your downloads
 tarjim resume                            # resume interrupted jobs
 tarjim web                               # open the local Web UI
 tarjim doctor                            # check yt-dlp / ffmpeg
 ```
+
+### Auto Arabic subtitles
+
+`--ensure-arabic` (or the *Auto Arabic subtitles* checkbox in the Web UI, which starts from the
+`tarjim config ensure_arabic` default) guarantees a `NAME.ar.srt` next to each downloaded video:
+
+1. an Arabic track already exists → nothing to do;
+2. captions in another language exist (English preferred) → translated offline to Arabic;
+3. no captions → transcribed locally with `whisper-cli -l auto`; Arabic speech is kept as is,
+   anything else is translated, and the original-language `.srt` is kept too.
+
+Needs `whisper-cli` (`brew install whisper-cpp`) with `~/models/ggml-large-v3.bin` (or pass a
+`.bin` path via `--whisper-model`), and `pip install "tarjim[translate]"` plus the argos
+`<lang>→ar` model. If any piece is missing the download still succeeds, with a warning and no
+Arabic track. Output is machine quality — review before publishing.
 
 ## Documentation
 

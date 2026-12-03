@@ -72,3 +72,106 @@ def merge_files(primary_path, secondary_path, out_path) -> str:
         raise ValueError(f"no subtitle cues parsed from {primary_path}")
     Path(out_path).write_text(format_srt(merge_cues(p, s)), encoding="utf-8")
     return str(out_path)
+
+
+_SOUND = re.compile(r"[\[\(][^\]\)]{0,40}[\]\)]")   # [Music], (Applause)
+_HTML = re.compile(r"</?[a-zA-Z][^>]*>")
+
+
+def clean_cues(cues: list[Cue]) -> list[Cue]:
+    """Drop sound cues and HTML tags, collapse whitespace, remove emptied cues."""
+    out: list[Cue] = []
+    for c in cues:
+        t = _SOUND.sub("", _HTML.sub("", c.text))
+        t = re.sub(r"[ \t]+", " ", t.replace("\n", " ")).strip(" -‏‎")
+        if t:
+            out.append(Cue(c.start, c.end, t))
+    return out
+
+
+def shift_cues(cues: list[Cue], offset_ms: int) -> list[Cue]:
+    """Shift every cue; drop cues pushed entirely before zero."""
+    out: list[Cue] = []
+    for c in cues:
+        if c.end + offset_ms > 0:
+            out.append(Cue(c.start + offset_ms, c.end + offset_ms, c.text))
+    return out
+
+
+def clean_file(path) -> int:
+    """Tidy an SRT in place. Returns the number of cues removed."""
+    cues = parse_srt(Path(path).read_text(encoding="utf-8", errors="replace"))
+    cleaned = clean_cues(cues)
+    Path(path).write_text(format_srt(cleaned), encoding="utf-8")
+    return len(cues) - len(cleaned)
+
+
+def shift_file(path, offset_sec: float) -> bool:
+    """Shift an SRT in place by offset seconds (may be negative)."""
+    cues = parse_srt(Path(path).read_text(encoding="utf-8", errors="replace"))
+    shifted = shift_cues(cues, int(round(offset_sec * 1000)))
+    Path(path).write_text(format_srt(shifted), encoding="utf-8")
+    return bool(shifted)
+
+
+_AR_DIGITS = str.maketrans("0123456789", "٠١٢٣٤٥٦٧٨٩")
+_ALEF = str.maketrans("أإآ", "ااا")
+_HARAKAT = re.compile("[ً-ْٰـ]")  # tashkeel + superscript-alef + tatweel
+
+
+def to_arabic_digits(text: str) -> str:
+    """Western digits 0-9 → Arabic-Indic ٠-٩."""
+    return text.translate(_AR_DIGITS)
+
+
+def normalize_arabic(text: str) -> str:
+    """Display normalization: drop tashkeel/tatweel and unify the hamza-alef forms.
+
+    Conservative on meaning: ya (ي/ى) and ta-marbuta (ة) are left untouched.
+    """
+    return _HARAKAT.sub("", text).translate(_ALEF)
+
+
+def transform_file(path, *, normalize: bool = False, digits: bool = False) -> bool:
+    """Normalize Arabic text and/or convert digits in an SRT, in place."""
+    cues = parse_srt(Path(path).read_text(encoding="utf-8", errors="replace"))
+    if not cues:
+        return False
+    out: list[Cue] = []
+    for c in cues:
+        t = normalize_arabic(c.text) if normalize else c.text
+        t = to_arabic_digits(t) if digits else t
+        out.append(Cue(c.start, c.end, t))
+    Path(path).write_text(format_srt(out), encoding="utf-8")
+    return True
+
+
+def translate_file(src_path, out_path, from_lang: str, to_lang: str) -> bool:
+    """Translate an SRT offline with argostranslate (optional dependency).
+
+    Machine quality — review before publishing. Returns False (no-op) when
+    argostranslate or the language pair is unavailable.
+    """
+    try:
+        import argostranslate.translate as at
+    except Exception:  # noqa: BLE001 (optional dependency not installed)
+        return False
+    try:
+        tr = at.get_translation_from_codes(from_lang, to_lang)
+    except Exception:  # noqa: BLE001 (language pair model not downloaded)
+        return False
+    cues = parse_srt(Path(src_path).read_text(encoding="utf-8", errors="replace"))
+    if not cues:
+        return False
+    out: list[Cue] = []
+    try:
+        for c in cues:
+            try:
+                t = tr.translate(c.text.replace("\n", " "))
+            except Exception:  # noqa: BLE001 (keep original on a per-cue failure)
+                t = c.text
+            out.append(Cue(c.start, c.end, t))
+    except SystemExit:  # argos' spaCy auto-download shells out to pip and sys.exit()s on failure
+        return False
+    Path(out_path).write_text(format_srt(out), encoding="utf-8")
+    return True

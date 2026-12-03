@@ -5,9 +5,9 @@ import html
 
 _CSS = """
 :root{--bg:#0E1420;--surface:#161E2E;--line:#2A3346;--text:#ECE7DD;--muted:#9AA3B2;
- --accent:#C9A227;--accent2:#E3C66B;--ink:#0E1420;--danger:#E06C6C}
+ --accent:#C9A227;--accent2:#E3C66B;--ink:#0E1420;--danger:#E06C6C;--ok:#6FBF73}
 @media (prefers-color-scheme:light){:root{--bg:#F6F1E7;--surface:#FBF7EF;--line:#E3D9C6;
- --text:#1E1B16;--muted:#6B6252;--accent:#9C6B2E;--accent2:#B5832E;--ink:#F6F1E7}}
+ --text:#1E1B16;--muted:#6B6252;--accent:#9C6B2E;--accent2:#B5832E;--ink:#F6F1E7;--ok:#3E8E44}}
 *{box-sizing:border-box;margin:0;padding:0}
 body{font-family:-apple-system,"Segoe UI",system-ui,sans-serif;background:var(--bg);color:var(--text);
  padding:32px;line-height:1.5;min-height:100vh}
@@ -17,30 +17,64 @@ header{display:flex;align-items:center;gap:14px;margin-bottom:6px}
 .mono svg{display:block}
 h1{font-family:"Hoefler Text",Georgia,serif;font-size:30px;font-weight:600}
 .tag{color:var(--muted);font-size:14px;margin:0 0 24px 60px}
-.bar{display:flex;gap:10px;margin-bottom:22px}
+.bar{display:flex;gap:10px;margin-bottom:14px}
 #url{flex:1;background:var(--surface);border:1px solid var(--line);border-radius:10px;
  padding:12px 14px;color:var(--text);font-size:14px;direction:ltr}
 #go{background:var(--accent);color:var(--ink);border:none;border-radius:10px;padding:0 22px;
  font-weight:600;font-size:14px;cursor:pointer}
+#go:disabled{opacity:.55;cursor:default}
+.adv{background:var(--surface);border:1px solid var(--line);border-radius:12px;margin-bottom:22px}
+.adv>summary{cursor:pointer;padding:12px 16px;font-size:13px;color:var(--muted);list-style:none;
+ user-select:none}
+.adv>summary::-webkit-details-marker{display:none}
+.adv>summary::before{content:"▸ ";color:var(--accent)}
+.adv[open]>summary::before{content:"▾ "}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:10px 18px;padding:4px 16px 16px}
+.grid label{display:flex;align-items:center;gap:8px;color:var(--text);font-size:13px}
+.grid input[type=checkbox]{accent-color:var(--accent);width:16px;height:16px;flex:none}
+.grid select{background:var(--bg);border:1px solid var(--line);border-radius:8px;color:var(--text);
+ padding:5px 8px;font-size:13px;margin-inline-start:auto}
+.sel{grid-column:1 / -1}
+.style-row .controls{display:flex;gap:8px;margin-inline-start:auto;align-items:center}
+.style-row input[type=number]{width:60px;background:var(--bg);border:1px solid var(--line);
+ border-radius:8px;color:var(--text);padding:5px 6px;font-size:13px}
+.style-row input[type=color]{width:36px;height:30px;border:1px solid var(--line);border-radius:8px;
+ background:var(--bg);padding:2px;cursor:pointer}
+.preview{margin:0 16px 16px;height:120px;border-radius:10px;border:1px solid var(--line);
+ background:
+  repeating-linear-gradient(45deg,rgba(255,255,255,.03) 0 10px,transparent 10px 20px),
+  linear-gradient(135deg,#1b2436,#0c1118);
+ display:flex;align-items:flex-end;justify-content:center;overflow:hidden}
+.preview b{font-family:"Cairo","Geeza Pro",sans-serif;color:#fff;font-size:28px;font-weight:400;
+ padding-bottom:24px;text-align:center;direction:rtl;max-width:92%;
+ text-shadow:0 0 1.6px #000,0 0 1.6px #000,1px 1px .8px #000}
 .job{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:14px 16px;margin-bottom:12px}
-.jtop{display:flex;justify-content:space-between;align-items:center;font-size:13px;margin-bottom:8px}
-.jtop .u{color:var(--muted);direction:ltr;max-width:62%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.jtop{display:flex;justify-content:space-between;align-items:center;font-size:13px;margin-bottom:8px;gap:10px}
+.jtop .u{color:var(--muted);direction:ltr;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .state{font-weight:600}
+.state.completed{color:var(--ok)} .state.failed,.state.canceled{color:var(--danger)}
 .pbar{height:7px;background:var(--line);border-radius:999px;overflow:hidden}
 .pbar i{display:block;height:100%;background:linear-gradient(90deg,var(--accent),var(--accent2));transition:width .3s}
+.pbar i.done{background:var(--ok)}
+.meta{color:var(--muted);font-size:12px;margin-top:7px;direction:ltr;text-align:start;
+ font-variant-numeric:tabular-nums}
+.files{margin-top:7px;font-size:12px}
+.files a,.files span{color:var(--text);direction:ltr;display:block;overflow:hidden;
+ text-overflow:ellipsis;white-space:nowrap}
 .x{color:var(--muted);cursor:pointer;background:none;border:1px solid var(--line);border-radius:8px;
- padding:3px 10px;font-size:12px}
+ padding:3px 10px;font-size:12px;flex:none}
 .empty{color:var(--muted);text-align:center;padding:30px}
 .err{color:var(--danger);font-size:12px;margin-top:6px}
 :focus-visible{outline:2px solid var(--accent2);outline-offset:2px}
 /* High-contrast: follows the OS "increase contrast" setting (no toggle, no JS). */
 @media (prefers-contrast:more){
  :root{--muted:var(--text);--line:var(--text)}
- #url,.job,.x{border-width:2px}
+ #url,.job,.x,.adv{border-width:2px}
  #go,.x{outline:1px solid currentColor}
 }
 """
 
+# The wordmark glyph (ink-coloured), sized to sit inside the gold .mono box.
 _MARK = ('<svg width="26" height="26" viewBox="0 0 64 64">'
          '<rect x="18" y="17" width="28" height="6.4" rx="1" fill="#0E1420"/>'
          '<rect x="28.8" y="17" width="6.4" height="22" rx="1" fill="#0E1420"/>'
@@ -49,13 +83,25 @@ _MARK = ('<svg width="26" height="26" viewBox="0 0 64 64">'
          '<circle cx="40" cy="47.6" r="2.1" fill="#0E1420" opacity=".5"/>'
          '<circle cx="46" cy="47.6" r="2.1" fill="#0E1420" opacity=".5"/></svg>')
 
+# Standalone favicon: the gold tile + the wordmark glyph (served at /favicon.svg).
+FAVICON_SVG = ('<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64">'
+               '<rect width="64" height="64" rx="14" fill="#C9A227"/>'
+               '<rect x="18" y="17" width="28" height="6.4" rx="1" fill="#0E1420"/>'
+               '<rect x="28.8" y="17" width="6.4" height="22" rx="1" fill="#0E1420"/>'
+               '<rect x="23" y="36.4" width="18" height="3.2" rx="1.4" fill="#0E1420"/>'
+               '<rect x="20" y="46" width="15" height="3.2" rx="1.6" fill="#0E1420" opacity=".55"/>'
+               '<circle cx="40" cy="47.6" r="2.1" fill="#0E1420" opacity=".55"/>'
+               '<circle cx="46" cy="47.6" r="2.1" fill="#0E1420" opacity=".55"/></svg>')
 
-def render_index(token: str) -> str:
+
+def render_index(token: str, ensure_arabic: bool = False) -> str:
     tok = html.escape(token, quote=True)
+    checked = " checked" if ensure_arabic else ""
     return f"""<!DOCTYPE html>
 <html lang="ar" dir="rtl"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="tarjim-token" content="{tok}">
+<link rel="icon" type="image/svg+xml" href="/favicon.svg">
 <title>Tarjim — ترجِم</title>
 <style>{_CSS}</style></head>
 <body><div class="wrap">
@@ -65,6 +111,38 @@ def render_index(token: str) -> str:
     <input id="url" type="text" placeholder="ألصق رابط فيديو… / Paste a URL…" dir="ltr">
     <button id="go">تنزيل</button>
   </div>
+  <details class="adv">
+    <summary>خيارات · Options</summary>
+    <div class="grid">
+      <label><input id="ar" type="checkbox"{checked}> ترجمة عربية تلقائية · Auto Arabic subtitles</label>
+      <label><input id="burn" type="checkbox"> حرق الترجمة · Burn subtitles in</label>
+      <label><input id="dual" type="checkbox"> حرق مزدوج ع+إ · Dual burn (ar+en)</label>
+      <label><input id="embed" type="checkbox"> تضمين الترجمة كمسار · Embed subtitle track</label>
+      <label><input id="audio" type="checkbox"> صوت فقط · Audio only</label>
+      <label><input id="thumb" type="checkbox"> الصورة المصغّرة · Thumbnail</label>
+      <label><input id="arnorm" type="checkbox"> تطبيع عربي · Normalize Arabic</label>
+      <label><input id="ardig" type="checkbox"> أرقام عربية ٠-٩ · Arabic digits</label>
+      <label class="sel">الجودة القصوى · Max quality
+        <select id="quality">
+          <option value="">تلقائي · Auto</option>
+          <option value="2160">2160p (4K)</option>
+          <option value="1440">1440p</option>
+          <option value="1080">1080p</option>
+          <option value="720">720p</option>
+          <option value="480">480p</option>
+        </select>
+      </label>
+      <label class="sel style-row">تنسيق الحرق · Burn style
+        <span class="controls">
+          <input id="color" type="color" value="#ffffff" title="اللون · Colour">
+          <input id="size" type="number" min="12" max="72" placeholder="28" title="الحجم · Size">
+          <input id="outline" type="number" min="0" max="6" step="0.2" placeholder="1.6" title="الحدّ · Outline">
+          <input id="margin" type="number" min="0" max="120" placeholder="24" title="الهامش · Margin">
+        </span>
+      </label>
+    </div>
+    <div class="preview"><b id="pv">نموذج ترجمة عربية · ١٢٣</b></div>
+  </details>
   <div id="jobs"><div class="empty">لا تنزيلات بعد · No downloads yet</div></div>
 </div>
 <script src="/app.js"></script></body></html>"""
@@ -77,23 +155,39 @@ const H = {'X-Tarjim-Token': TOKEN, 'Content-Type': 'application/json'};
 const $ = (id) => document.getElementById(id);
 const STATE_AR = {queued:'في الانتظار',probing:'جارٍ الفحص',ready:'جاهز',downloading:'يُنزّل',
   paused:'متوقّف',postprocessing:'المعالجة النهائية',completed:'اكتمل',failed:'فشل',canceled:'أُلغي'};
+const ACTIVE = ['downloading','probing','ready','paused','queued','postprocessing'];
 
 async function jget(p){ const r = await fetch(p,{headers:H}); return r.json(); }
 async function jpost(p,b){ const r = await fetch(p,{method:'POST',headers:H,body:JSON.stringify(b||{})}); return r.json(); }
 
 function esc(s){ const d=document.createElement('div'); d.textContent=s==null?'':s; return d.innerHTML; }
+function base(p){ return (p||'').split('/').pop(); }
+
+function meta(j){
+  const parts = [];
+  if(j.progress) parts.push(Math.round(j.progress)+'%');
+  if(j.speed) parts.push(esc(j.speed));
+  if(j.eta) parts.push('ETA '+esc(j.eta));
+  return parts.join('  ·  ');
+}
 
 function render(jobs){
   const box = $('jobs');
   if(!jobs.length){ box.innerHTML='<div class="empty">لا تنزيلات بعد · No downloads yet</div>'; return; }
   box.innerHTML = jobs.map(j=>{
     const st = STATE_AR[j.state]||j.state;
-    const pct = Math.round(j.progress||0);
-    const active = ['downloading','probing','ready','paused','queued'].includes(j.state);
+    const pct = j.state==='completed' ? 100 : Math.round(j.progress||0);
+    const active = ACTIVE.includes(j.state);
+    const m = active ? meta(j) : '';
+    const files = (j.state==='completed' && (j.files||[]).length)
+      ? `<div class="files">${j.files.map(f=>`<span>${esc(base(f))}</span>`).join('')}</div>` : '';
     return `<div class="job">
       <div class="jtop"><span class="u">${esc(j.url)}</span>
-        <span><span class="state">${st}</span> ${active?`<button class="x" data-id="${esc(j.id)}">إلغاء</button>`:''}</span></div>
-      <div class="pbar"><i style="width:${pct}%"></i></div>
+        <span class="state ${esc(j.state)}">${st}</span>
+        ${active?`<button class="x" data-id="${esc(j.id)}">إلغاء</button>`:''}</div>
+      <div class="pbar"><i class="${pct>=100?'done':''}" style="width:${pct}%"></i></div>
+      ${m?`<div class="meta">${m}</div>`:''}
+      ${files}
       ${j.error?`<div class="err">${esc(j.error)}</div>`:''}
     </div>`;
   }).join('');
@@ -102,10 +196,47 @@ function render(jobs){
 
 async function tick(){ try{ const d = await jget('/api/jobs'); render(d.jobs||[]); }catch(e){} }
 
+function collectOpts(url){
+  const o = {url};
+  o.ensure_arabic = $('ar').checked;
+  if($('burn').checked) o.burn = true;
+  if($('dual').checked) o.dual_burn = true;
+  if($('embed').checked) o.embed_subs = true;
+  if($('audio').checked) o.audio = true;
+  if($('thumb').checked) o.thumbnail = true;
+  if($('arnorm').checked) o.ar_normalize = true;
+  if($('ardig').checked) o.ar_digits = true;
+  if($('quality').value) o.max_height = parseInt($('quality').value, 10);
+  if($('color').value.toLowerCase() !== '#ffffff') o.sub_color = $('color').value;
+  if($('size').value) o.sub_size = parseInt($('size').value, 10);
+  if($('outline').value) o.sub_outline = parseFloat($('outline').value);
+  if($('margin').value) o.sub_margin = parseInt($('margin').value, 10);
+  return o;
+}
+
+const AR = '٠١٢٣٤٥٦٧٨٩';
+function updatePreview(){
+  const pv = $('pv');
+  const o = parseFloat($('outline').value) || 1.6;
+  pv.style.color = $('color').value || '#fff';
+  pv.style.fontSize = ($('size').value || 28) + 'px';
+  pv.style.paddingBottom = ($('margin').value || 24) + 'px';
+  const sh = `0 0 ${o}px #000, 0 0 ${o}px #000, 1px 1px .8px #000`;
+  pv.style.textShadow = sh;
+  const digits = $('ardig').checked ? AR[1]+AR[2]+AR[3] : '123';
+  pv.textContent = 'نموذج ترجمة عربية · ' + digits;
+}
+['color','size','outline','margin','ardig'].forEach(id=>{
+  $(id).addEventListener('input', updatePreview);
+});
+updatePreview();
+
 $('go').onclick = async ()=>{
   const url = $('url').value.trim(); if(!url) return;
-  $('url').value='';
-  try{ await jpost('/api/jobs',{url}); }catch(e){}
+  $('go').disabled = true;
+  try{ await jpost('/api/jobs', collectOpts(url)); $('url').value=''; }
+  catch(e){}
+  finally{ $('go').disabled = false; }
   tick();
 };
 $('url').addEventListener('keydown', e=>{ if(e.key==='Enter') $('go').click(); });

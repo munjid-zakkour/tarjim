@@ -1,12 +1,14 @@
 """Tarjim CLI (Typer).
 
-Commands: get · batch · list · rm · resume · subs · doctor · web.
+Commands: get · batch · list · rm · resume · subs · config · doctor · web.
 ``--json`` gives machine output.
 """
 from __future__ import annotations
 
 import json
+import re
 import shutil
+import subprocess
 from pathlib import Path
 
 import typer
@@ -25,6 +27,23 @@ def _store() -> Store:
     return Store()
 
 
+def _sub_style(font=None, size=None, color=None, outline=None, margin=None) -> dict:
+    """Build a burn style dict from CLI/web inputs (empty keys omitted)."""
+    from .core.burn import ass_colour
+    style: dict = {}
+    if font:
+        style["font"] = font
+    if size:
+        style["font_size"] = int(size)
+    if color:
+        style["primary_colour"] = ass_colour(color)
+    if outline is not None:
+        style["outline"] = float(outline)
+    if margin is not None:
+        style["margin_v"] = int(margin)
+    return style
+
+
 @app.command()
 def get(
     url: str = typer.Argument(..., help="Video or direct media URL"),
@@ -38,8 +57,32 @@ def get(
     extractor_args: str | None = typer.Option(None, "--extractor-args", help="Raw yt-dlp --extractor-args (e.g. bgutil-pot provider)"),
     subs: bool = typer.Option(False, "--subs", help="Download subtitles"),
     sub_langs: str | None = typer.Option(None, "--sub-langs", help="e.g. ar,en or all"),
-    embed_subs: bool = typer.Option(False, "--embed-subs", help="Burn/embed subtitles"),
+    embed_subs: bool = typer.Option(False, "--embed-subs", help="Mux subtitles as a selectable track"),
     auto_subs: bool = typer.Option(False, "--auto-subs", help="Include auto-generated subs"),
+    burn: bool = typer.Option(False, "--burn", help="Burn subtitles into the video (Arabic shaping)"),
+    burn_lang: str | None = typer.Option(None, "--burn-lang", help="Language to burn (default: ar, else first)"),
+    dual_burn: str | None = typer.Option(None, "--dual-burn", help="Burn two languages, e.g. ar+en (bottom+top)"),
+    crf: int | None = typer.Option(None, "--crf", help="Burn quality (lower = better, default 18)"),
+    max_size: float | None = typer.Option(None, "--max-size", help="Cap burned file size in MB"),
+    max_height: int | None = typer.Option(None, "--max-height", help="Resolution cap, e.g. 1080 or 720"),
+    clean_subs: bool = typer.Option(False, "--clean-subs", help="Drop [Music]/(Applause) and tags before burning"),
+    sub_offset: float | None = typer.Option(None, "--sub-offset", help="Shift subtitles by seconds (e.g. -1.5)"),
+    sub_font: str | None = typer.Option(None, "--sub-font", help="Burned subtitle font (needs Arabic glyphs)"),
+    sub_size: int | None = typer.Option(None, "--sub-size", help="Burned subtitle font size"),
+    sub_color: str | None = typer.Option(None, "--sub-color", help="Subtitle colour: #RRGGBB or a name"),
+    sub_outline: float | None = typer.Option(None, "--sub-outline", help="Outline thickness (default 1.6)"),
+    sub_margin: int | None = typer.Option(None, "--sub-margin", help="Bottom margin in px (default 24)"),
+    ar_normalize: bool = typer.Option(False, "--ar-normalize", help="Normalize Arabic (drop tashkeel/tatweel, unify alef)"),
+    ar_digits: bool = typer.Option(False, "--ar-digits", help="Convert digits to Arabic-Indic ٠-٩"),
+    sub_file: str | None = typer.Option(None, "--sub-file", help="External subtitle to burn: [LANG=]PATH_OR_URL"),
+    translate: str | None = typer.Option(None, "--translate", help="Translate subtitles to LANG offline (argos), then burn"),
+    ensure_arabic: bool | None = typer.Option(
+        None, "--ensure-arabic/--no-ensure-arabic",
+        help="Make sure an Arabic .srt exists: translate captions offline, else Whisper "
+             "(default: `tarjim config ensure_arabic`)"),
+    whisper: bool = typer.Option(False, "--whisper", help="If no subtitles exist, generate them locally then burn"),
+    whisper_lang: str | None = typer.Option(None, "--whisper-lang", help="Whisper language (default ar)"),
+    whisper_model: str | None = typer.Option(None, "--whisper-model", help="Whisper model (default base)"),
     sponsorblock: bool = typer.Option(False, "--sponsorblock", help="Mark SponsorBlock segments"),
     sponsorblock_remove: bool = typer.Option(False, "--sponsorblock-remove", help="Remove segments"),
     clip: str | None = typer.Option(None, "--clip", help="Trim range START-END, e.g. 0:30-1:00"),
@@ -57,6 +100,7 @@ def get(
     loudnorm: bool = typer.Option(False, "--loudnorm", help="EBU R128 loudness normalization"),
     preset: str | None = typer.Option(None, "--preset", help="Apply a saved preset"),
     save_preset: str | None = typer.Option(None, "--save-preset", help="Save these options as a preset"),
+    dry_run: bool = typer.Option(False, "--dry-run", help="Show the download command without running it"),
     json_out: bool = typer.Option(False, "--json"),
 ):
     """Download and process a single URL."""
@@ -66,6 +110,12 @@ def get(
         name=name, format_sel=fmt, audio_only=audio, cookies=cookies, proxy=proxy,
         po_token=po_token, extractor_args=(extractor_args or None),
         subtitles=subs, sub_langs=sub_langs, embed_subs=embed_subs, auto_subs=auto_subs,
+        burn=(burn or whisper or bool(sub_file) or bool(translate)), burn_lang=burn_lang,
+        dual_burn=dual_burn, crf=crf, max_size=max_size, sub_file=sub_file, translate=translate,
+        max_height=max_height, clean_subs=clean_subs, sub_offset=sub_offset,
+        ar_normalize=ar_normalize, ar_digits=ar_digits,
+        sub_style=(_sub_style(sub_font, sub_size, sub_color, sub_outline, sub_margin) or None),
+        whisper=whisper, whisper_lang=whisper_lang, whisper_model=whisper_model,
         sponsorblock_mark=(True if sponsorblock else None),
         sponsorblock_remove=(True if sponsorblock_remove else None),
         clip=clip, embed_chapters=chapters, thumbnail=thumbnail, metadata=metadata,
@@ -74,12 +124,24 @@ def get(
         live=live, hwaccel=hwaccel, loudnorm=loudnorm,
     )
     opts = {k: v for k, v in raw.items() if v}
+    if ensure_arabic is not None:  # keep an explicit off (unset -> the config default applies)
+        opts["ensure_arabic"] = ensure_arabic
     if preset:
-        opts = {**(store.get_preset(preset) or {}), **opts}   # explicit flags win
+        from .core.presets import resolve as _resolve_preset
+        base = _resolve_preset(preset, store)
+        if base is None:
+            typer.secho(f"✗ unknown preset '{preset}'", fg="red", err=True)
+            raise typer.Exit(2)
+        opts = {**base, **opts}   # explicit flags win
     if save_preset:
         store.save_preset(save_preset, opts)
         if not json_out:
             typer.secho(f"✓ saved preset '{save_preset}'", fg="green")
+    if dry_run:
+        eng = orch.select_engine(url, opts)
+        cmd = eng._build(url, orch.out_dir, opts)[1] if hasattr(eng, "_build") else f"{eng.name} {url}"
+        typer.echo(cmd)
+        raise typer.Exit()
     try:
         job = orch.add(url, **opts)
     except Exception as e:  # noqa: BLE001
@@ -98,6 +160,8 @@ def get(
         typer.echo()
         if job.state.value == "completed":
             typer.secho(f"✓ {job.id[:8]}  {', '.join(job.files) or '(done)'}", fg="green")
+            if job.error:  # post-processing warning (burn / Arabic subtitles)
+                typer.secho(f"! {job.error}", fg="yellow", err=True)
         else:
             typer.secho(f"✗ {job.state.value}: {job.error}", fg="red", err=True)
             raise typer.Exit(1)
@@ -160,6 +224,29 @@ def resume(json_out: bool = typer.Option(False, "--json")):
         typer.echo(f"resumed {len(done)} job(s)")
 
 
+_SETTINGS = {"ensure_arabic": ("on", "off")}   # key -> allowed values; unset means off
+
+
+@app.command()
+def config(
+    key: str = typer.Argument(..., help="Setting name: ensure_arabic"),
+    value: str | None = typer.Argument(None, help="New value (on|off); omit to show it"),
+):
+    """Show or change a default, e.g. `tarjim config ensure_arabic on`."""
+    if key not in _SETTINGS:
+        typer.secho(f"✗ unknown setting '{key}' (known: {', '.join(_SETTINGS)})", fg="red", err=True)
+        raise typer.Exit(2)
+    store = _store()
+    if value is None:
+        typer.echo(store.get_setting(key) or "off")
+        return
+    if value not in _SETTINGS[key]:
+        typer.secho(f"✗ {key} must be one of: {'|'.join(_SETTINGS[key])}", fg="red", err=True)
+        raise typer.Exit(2)
+    store.set_setting(key, value)
+    typer.secho(f"✓ {key} = {value}", fg="green")
+
+
 @app.command()
 def doctor():
     """Check the environment (engines present)."""
@@ -173,6 +260,17 @@ def doctor():
         present = shutil.which(tool) is not None
         mark = typer.style("✓", fg="green") if present else typer.style("–", fg="yellow")
         typer.echo(f"  {mark} {tool} (optional)")
+
+    # Subtitle burning needs libass + an Arabic-capable font (warn, don't fail).
+    if shutil.which("ffmpeg"):
+        from .core import burn as _burn
+        libass = _burn.has_libass()
+        mark = typer.style("✓", fg="green") if libass else typer.style("–", fg="yellow")
+        typer.echo(f"  {mark} ffmpeg libass (subtitle burning)")
+        fonts = _burn.arabic_fonts_installed()
+        mark = typer.style("✓", fg="green") if fonts else typer.style("–", fg="yellow")
+        shown = ", ".join(fonts[:4]) if fonts else "none found — burned Arabic may show □□□"
+        typer.echo(f"  {mark} Arabic fonts: {shown}")
     typer.echo(f"\n  tarjim {__version__}")
     raise typer.Exit(0 if ok else 1)
 
@@ -234,6 +332,135 @@ def batch(
     else:
         done = sum(1 for r in results if r.get("state") == "completed")
         typer.secho(f"batch: {done}/{len(urls)} completed", fg="green" if done == len(urls) else "yellow")
+
+
+@app.command()
+def playlist(
+    url: str = typer.Argument(..., help="Playlist or channel URL"),
+    out: str = typer.Option(".", "-o", "--out"),
+    jobs: int = typer.Option(3, "-j", "--jobs", help="Concurrent downloads"),
+    limit: int = typer.Option(0, "--limit", help="Only the first N items (0 = all)"),
+    reverse: bool = typer.Option(False, "--reverse", help="Oldest first"),
+    burn: bool = typer.Option(False, "--burn", help="Burn subtitles into each video"),
+    json_out: bool = typer.Option(False, "--json"),
+):
+    """Download every video in a playlist/channel, up to `--jobs` at a time."""
+    from .core.batch import download_many
+    from .core.subscriptions import ytdlp_list_entries
+    urls = [u for _, u in ytdlp_list_entries(url)]
+    if not urls:
+        typer.secho("✗ no entries (not a playlist, or yt-dlp missing)", fg="red", err=True)
+        raise typer.Exit(2)
+    if reverse:
+        urls.reverse()
+    if limit > 0:
+        urls = urls[:limit]
+    opts = {"burn": True} if burn else {}
+    results = download_many(default_db_path(), out, urls, opts=opts, max_workers=jobs)
+    if json_out:
+        typer.echo(json.dumps(results, ensure_ascii=False))
+    else:
+        done = sum(1 for r in results if r.get("state") == "completed")
+        typer.secho(f"playlist: {done}/{len(urls)} completed",
+                    fg="green" if done == len(urls) else "yellow")
+
+
+def _course_opts(base: dict, lec: dict) -> dict:
+    """Merge manifest + per-lecture options and turn a subs map into --sub-file specs."""
+    opts = {**base, **(lec.get("options") or {})}
+    subs = lec.get("subs") or lec.get("subtitles") or {}
+    sf = [f"{k}={v}" for k, v in subs.items()] if isinstance(subs, dict) else list(subs)
+    if sf:
+        opts["sub_file"] = sf
+    opts["burn"] = bool(opts.get("burn") or sf or opts.get("whisper") or opts.get("translate"))
+    return opts
+
+
+@app.command()
+def course(
+    file: str = typer.Argument(..., help="JSON manifest: lectures with a video URL and per-language subtitle URLs"),
+    out: str = typer.Option(".", "-o", "--out"),
+    json_out: bool = typer.Option(False, "--json"),
+):
+    """Download a course from a JSON manifest (video + external subtitles per lecture)."""
+    data = json.loads(Path(file).read_text(encoding="utf-8"))
+    manifest = {"lectures": data} if isinstance(data, list) else data
+    lectures = manifest.get("lectures") or manifest.get("items") or []
+    if not lectures:
+        typer.secho("✗ no lectures in manifest (expected a 'lectures' array)", fg="red", err=True)
+        raise typer.Exit(2)
+    outdir = out if out != "." else manifest.get("outdir", out)
+    base = manifest.get("options") or {}
+    store = _store()
+    orch = Orchestrator(store, outdir)
+    results = []
+    for lec in lectures:
+        if isinstance(lec, str):
+            lec = {"video": lec}
+        url = lec.get("video") or lec.get("url")
+        if not url:
+            results.append({"error": "lecture has no video URL"})
+            continue
+        opts = _course_opts(base, lec)
+        try:
+            job = orch.run(orch.add(url, **opts), opts)
+            got = store.get(job.id)
+            results.append(got.to_dict() if got else {"url": url, "error": "lost"})
+        except Exception as e:  # noqa: BLE001 (unsafe URL / engine error)
+            results.append({"url": url, "error": str(e)})
+    if json_out:
+        typer.echo(json.dumps(results, ensure_ascii=False))
+    else:
+        done = sum(1 for r in results if r.get("state") == "completed")
+        typer.secho(f"course: {done}/{len(results)} completed",
+                    fg="green" if done == len(results) else "yellow")
+
+
+_CLIPBOARD = (["pbpaste"], ["wl-paste", "-n"], ["xclip", "-selection", "clipboard", "-o"],
+              ["powershell", "-NoProfile", "-Command", "Get-Clipboard"])
+_URL_RE = re.compile(r"https?://[^\s'\"<>]+")
+
+
+def _clipboard_read() -> str | None:
+    for cmd in _CLIPBOARD:
+        if shutil.which(cmd[0]):
+            try:
+                r = subprocess.run(cmd, capture_output=True, text=True, timeout=5)
+                if r.returncode == 0:
+                    return r.stdout
+            except (OSError, subprocess.SubprocessError):
+                continue
+    return None
+
+
+@app.command()
+def watch(
+    out: str = typer.Option(".", "-o", "--out"),
+    burn: bool = typer.Option(False, "--burn", help="Burn subtitles into each video"),
+):
+    """Watch the clipboard and download any video URL you copy (Ctrl+C to stop)."""
+    import time
+    if _clipboard_read() is None:
+        typer.secho("✗ no clipboard tool (Linux: install xclip or wl-clipboard)", fg="red", err=True)
+        raise typer.Exit(2)
+    typer.echo("Watching clipboard — copy a video URL to download it. Ctrl+C to stop.")
+    orch = Orchestrator(_store(), out)
+    seen: set[str] = set()
+    try:
+        while True:
+            m = _URL_RE.search(_clipboard_read() or "")
+            if m and m.group(0) not in seen:
+                url = m.group(0)
+                seen.add(url)
+                typer.secho(f"→ {url}", fg="magenta")
+                try:
+                    orch.run(orch.add(url, burn=burn), {"burn": burn})
+                    typer.secho("  ✓ done — waiting for the next URL…", fg="green")
+                except Exception as e:  # noqa: BLE001 (keep watching after a failed URL)
+                    typer.secho(f"  ✗ {e}", fg="red", err=True)
+            time.sleep(1.0)
+    except KeyboardInterrupt:
+        typer.echo("\nstopped")
 
 
 @app.command()
@@ -388,16 +615,20 @@ app.add_typer(presets_app, name="presets")
 
 @presets_app.command("list")
 def presets_list(json_out: bool = typer.Option(False, "--json")):
-    """List saved presets."""
-    items = _store().list_presets()
+    """List presets (built-in and saved)."""
+    from .core.presets import BUILTIN
+    saved = dict(_store().list_presets())
     if json_out:
-        typer.echo(json.dumps({n: o for n, o in items}, ensure_ascii=False))
+        typer.echo(json.dumps({"builtin": BUILTIN, "saved": saved}, ensure_ascii=False))
         return
-    if not items:
-        typer.echo("(no presets)")
-        return
-    for name, o in items:
-        typer.echo(f"{name}: {', '.join(f'{k}={v}' for k, v in o.items())}")
+    typer.secho("built-in:", bold=True)
+    for name, o in BUILTIN.items():
+        typer.echo(f"  {name}: {', '.join(f'{k}={v}' for k, v in o.items())}")
+    typer.secho("saved:", bold=True)
+    for name, o in (saved.items() or []):
+        typer.echo(f"  {name}: {', '.join(f'{k}={v}' for k, v in o.items())}")
+    if not saved:
+        typer.echo("  (none)")
 
 
 @presets_app.command("rm")

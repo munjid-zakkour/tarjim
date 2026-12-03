@@ -14,12 +14,30 @@ import secrets
 import threading
 from urllib.parse import urlsplit
 
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse, StreamingResponse
 
-from ..core.orchestrator import Orchestrator
+from ..core.burn import ass_colour
+from ..core.orchestrator import _TRUE, Orchestrator
 from ..store import Store, default_db_path
-from .page import APP_JS, render_index
+from .page import APP_JS, FAVICON_SVG, render_index
+
+
+def _style_from(data: dict) -> dict:
+    """Burn style dict from the page's style controls (bad values ignored)."""
+    style: dict = {}
+    if data.get("sub_color"):
+        style["primary_colour"] = ass_colour(data["sub_color"])
+    if data.get("sub_font"):
+        style["font"] = str(data["sub_font"])
+    for src, dst, cast in (("sub_size", "font_size", int), ("sub_margin", "margin_v", int),
+                           ("sub_outline", "outline", float)):
+        if data.get(src) not in (None, ""):
+            try:
+                style[dst] = cast(data[src])
+            except (TypeError, ValueError):
+                pass
+    return style
 
 _CSP = ("default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
         "img-src 'self' data:; connect-src 'self'; base-uri 'none'; "
@@ -73,12 +91,19 @@ def create_app(out_dir: str = ".", token: str | None = None,
     @app.get("/", response_class=HTMLResponse)
     def index(request: Request):
         check_host_origin(request)
-        return HTMLResponse(render_index(token))
+        with Store(db_path) as st:
+            ensure_ar = (st.get_setting("ensure_arabic") or "") in _TRUE
+        return HTMLResponse(render_index(token, ensure_arabic=ensure_ar))
 
     @app.get("/app.js")
     def appjs(request: Request):
         check_host_origin(request)
         return PlainTextResponse(APP_JS, media_type="application/javascript")
+
+    @app.get("/favicon.svg")
+    def favicon():  # tab icon; no auth (static asset, no data leak)
+        return Response(FAVICON_SVG, media_type="image/svg+xml",
+                        headers={"Cache-Control": "max-age=86400"})
 
     @app.get("/api/jobs")
     def list_jobs(request: Request):
@@ -112,6 +137,27 @@ def create_app(out_dir: str = ".", token: str | None = None,
             opts["format_sel"] = data["format"]
         if data.get("audio"):
             opts["audio_only"] = True
+        if "ensure_arabic" in data:  # the page sends an explicit on/off
+            opts["ensure_arabic"] = data["ensure_arabic"] is True
+        if data.get("embed_subs"):
+            opts["subtitles"] = opts["embed_subs"] = True
+        if data.get("thumbnail"):
+            opts["thumbnail"] = True
+        if data.get("max_height"):
+            try:
+                opts["max_height"] = int(data["max_height"])
+            except (TypeError, ValueError):
+                pass
+        if data.get("dual_burn"):            # checkbox -> burn Arabic (bottom) + English (top)
+            opts["dual_burn"] = "ar+en"
+        if data.get("burn") or data.get("dual_burn"):
+            opts["burn"] = True
+        for k in ("ar_normalize", "ar_digits"):
+            if data.get(k):
+                opts[k] = True
+        style = _style_from(data)
+        if style:
+            opts["sub_style"] = style
         for k in ("cookies", "proxy", "name"):
             if data.get(k):
                 opts[k] = data[k]
@@ -119,8 +165,19 @@ def create_app(out_dir: str = ".", token: str | None = None,
         cancels[job.id] = ev
 
         def _work():
+            # Persist live progress (run() only saves on state transitions) so the
+            # SSE stream shows a moving bar + speed/ETA. Throttled to ~2 writes/sec.
+            import time
             with Store(db_path) as st2:
-                Orchestrator(st2, out_dir).run(job, opts, cancel=ev)
+                last = [0.0]
+
+                def _persist(_pev):
+                    now = time.monotonic()
+                    if now - last[0] >= 0.5:
+                        last[0] = now
+                        st2.save(job)
+
+                Orchestrator(st2, out_dir).run(job, opts, on_progress=_persist, cancel=ev)
 
         threading.Thread(target=_work, daemon=True).start()
         return JSONResponse(job.to_dict())

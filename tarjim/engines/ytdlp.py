@@ -15,7 +15,7 @@ import shutil
 import subprocess
 from pathlib import Path
 
-from ..security import engine_args, guard_url, validate_clip
+from ..security import engine_args, guard_url, sanitize_filename, validate_clip
 from .base import EngineResult, ProgressEvent
 
 # [download]  42.3% of   10.00MiB at    1.20MiB/s ETA 00:05
@@ -44,12 +44,18 @@ class YtDlpEngine:
         return shutil.which(self.binary) is not None
 
     def _build(self, url: str, out_dir: str, opts: dict):
-        tmpl = str(Path(out_dir) / "%(title)s [%(id)s].%(ext)s")
+        # Honour a custom output name (-n/--name); else yt-dlp's title [id] template.
+        stem = sanitize_filename(opts["name"]) if opts.get("name") else "%(title)s [%(id)s]"
+        tmpl = str(Path(out_dir) / f"{stem}.%(ext)s")
         flags = [self.binary, "--newline", "--continue", "--ignore-config", "-o", tmpl]
         if opts.get("no_playlist", True):
             flags.append("--no-playlist")
         if opts.get("format_sel"):
             flags += ["-f", str(opts["format_sel"])]
+        elif opts.get("max_height"):
+            h = int(opts["max_height"])
+            flags += ["-f", (f"bv*[height<={h}][ext=mp4]+ba[ext=m4a]/"
+                             f"bv*[height<={h}]+ba/b[height<={h}]/b")]
         if opts.get("audio_only"):
             flags += ["-x", "--audio-format", str(opts.get("audio_format", "mp3"))]
 
@@ -59,13 +65,23 @@ class YtDlpEngine:
         if opts.get("extractor_args"):
             flags += ["--extractor-args", str(opts["extractor_args"])]
 
-        # Subtitles (Tarjim heritage).
-        if opts.get("subtitles") or opts.get("embed_subs") or opts.get("sub_langs"):
-            flags += ["--sub-langs", str(opts.get("sub_langs") or "all")]
+        # Subtitles (Tarjim heritage). Burning needs SRT sidecars next to the
+        # video, so it forces --write-subs --convert-subs srt regardless of embed.
+        # --ensure-arabic needs them too (an existing caption is translated, not re-transcribed).
+        burn = opts.get("burn")
+        srt = burn or opts.get("ensure_arabic")
+        if opts.get("subtitles") or opts.get("embed_subs") or opts.get("sub_langs") or srt:
+            default_langs = "ar.*,en.*" if srt else "all"
+            flags += ["--sub-langs", str(opts.get("sub_langs") or default_langs)]
             if opts.get("auto_subs"):
                 flags.append("--write-auto-subs")
-            flags.append("--embed-subs" if opts.get("embed_subs") else "--write-subs")
-            if opts.get("sub_format"):
+            if srt:
+                flags += ["--write-subs", "--convert-subs", "srt"]
+                if opts.get("embed_subs") and not burn:  # with --write-subs yt-dlp keeps the sidecars
+                    flags.append("--embed-subs")
+            else:
+                flags.append("--embed-subs" if opts.get("embed_subs") else "--write-subs")
+            if opts.get("sub_format") and not burn:
                 flags += ["--sub-format", str(opts["sub_format"])]
 
         # SponsorBlock (remove wins over mark).
