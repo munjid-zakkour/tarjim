@@ -20,7 +20,7 @@ classifiers = [
     "Topic :: Multimedia :: Video",
     "Natural Language :: Arabic",
 ]
-dependencies = ["typer>=0.12"]
+dependencies = ["typer>=0.12", "send2trash>=1.8"]
 
 [project.optional-dependencies]
 web = ["fastapi>=0.110", "uvicorn[standard]>=0.29"]

@@ -103,16 +103,18 @@ class Orchestrator:
             done.append(self.run(job, opts, on_progress=on_progress))
         return done
 
-    def delete(self, job_id: str, with_files: bool = False) -> bool:
+    def delete(self, job_id: str, with_files: bool = False, permanent: bool = False) -> bool:
         job = self.store.get(job_id)
         if not job:
             return False
         if with_files and job.out_dir:
+            from send2trash import send2trash  # lazy: only needed when deleting files
             for f in job.files:
                 try:
                     p = resolve_within_root(f, [job.out_dir])  # only inside the job's root
-                    if p.exists():
-                        p.unlink()
+                    if not p.exists():
+                        continue
+                    p.unlink() if permanent else send2trash(str(p))  # trash = recoverable default
                 except (OutsideRoot, OSError):
                     continue
         return self.store.delete(job_id)

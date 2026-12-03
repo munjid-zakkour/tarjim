@@ -82,10 +82,29 @@ def test_delete_with_files_is_root_confined():
         job = orch.add("https://x/v.mp4")
         job.out_dir = root
         orch.run(job, {})
-        orch.delete(job.id, with_files=True)
+        orch.delete(job.id, with_files=True, permanent=True)
         assert not inside.exists()      # inside the job root -> deleted
         assert stray.exists()           # outside the root -> left untouched
         assert st.get(job.id) is None
+
+
+def test_delete_to_trash_by_default():
+    import send2trash as s2t
+    calls, orig = [], s2t.send2trash
+    s2t.send2trash = lambda p: calls.append(p)   # don't touch the real Trash in tests
+    try:
+        with Store(":memory:") as st, tempfile.TemporaryDirectory() as root:
+            inside = Path(root) / "v.mp4"
+            inside.write_text("x")
+            orch = _orch(st, ok=True, files=[str(inside)])
+            job = orch.add("https://x/v.mp4")
+            job.out_dir = root
+            orch.run(job, {})
+            orch.delete(job.id, with_files=True)   # default -> Trash, not unlink
+            assert len(calls) == 1 and Path(calls[0]).resolve() == inside.resolve()
+            assert inside.exists()                 # stub recorded it without removing
+    finally:
+        s2t.send2trash = orig
 
 
 def _run():

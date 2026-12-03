@@ -119,9 +119,10 @@ def list_jobs(json_out: bool = typer.Option(False, "--json")):
 @app.command("rm")
 def rm(
     job_id: str = typer.Argument(..., help="Job id (or prefix)"),
-    files: bool = typer.Option(False, "--files", help="Also delete downloaded files (inside the job's folder)"),
+    files: bool = typer.Option(False, "--files", help="Also delete downloaded files (to Trash, inside the job's folder)"),
+    permanent: bool = typer.Option(False, "--permanent", help="With --files: delete permanently instead of to Trash"),
 ):
-    """Remove a job from history, optionally deleting its files."""
+    """Remove a job from history, optionally deleting its files (to Trash by default)."""
     store = _store()
     all_jobs = store.list()
     match = [j for j in all_jobs if j.id == job_id or j.id.startswith(job_id)]
@@ -130,8 +131,9 @@ def rm(
         raise typer.Exit(1)
     orch = Orchestrator(store)
     for j in match:
-        orch.delete(j.id, with_files=files)
-    typer.secho(f"removed {len(match)} job(s){' + files' if files else ''}", fg="yellow")
+        orch.delete(j.id, with_files=files, permanent=permanent)
+    how = (" + files (permanent)" if permanent else " + files (Trash)") if files else ""
+    typer.secho(f"removed {len(match)} job(s){how}", fg="yellow")
 
 
 @app.command()
