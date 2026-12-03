@@ -5,6 +5,29 @@ All notable changes to this project are documented here. The format follows
 [Semantic Versioning](https://semver.org/). Commits use
 [Conventional Commits](https://www.conventionalcommits.org/).
 
+## [2.0.0] — 2026-12-03 (stable "Tarjim")
+
+First stable release of the rebuilt tool. Builds on `2.0.0-rc.2` with the
+following since the release candidate:
+
+### Added
+- **Engines:** torrent/magnet support via aria2c (auto-routed); `--gallery` (gallery-dl); `--aria2c` external downloader for yt-dlp.
+- **Performance:** concurrent batch downloads (`batch -j N`, SQLite tuned for concurrent writers); yt-dlp defaults to 4 concurrent fragments for HLS/DASH.
+- **Web:** Server-Sent Events (`/api/events`) replace polling; high-contrast mode (follows the OS `prefers-contrast`) and a keyboard focus ring.
+- **Subtitles:** `tarjim bilingual A.srt B.srt -o out.srt` merges two tracks into one dual-language file; `tarjim transcribe` (whisperx) with optional speaker labels (`--diarize`).
+- **Reliability:** PO-token / `--extractor-args` passthrough (bot-check resistance); scheduler with time windows.
+- **History:** `tarjim list --search <text> --state <state>` filtering.
+- **Safety:** `rm --files` sends to the system Trash by default (`--permanent` to hard-delete).
+
+### Changed
+- `doctor` reports aria2c and gallery-dl as optional engines.
+
+### Security
+- Release checksums (`SHA256SUMS`) are minisign-signed in CI and re-verified before publishing; `scripts/verify-release.sh` and SECURITY.md document verification.
+
+### Fixed
+- Release workflow: signing step `if:` now sees the key (job-level env), so a configured key actually signs.
+
 ## [2.0.0-rc.2] — 2026-12-03 (rebuild as "Tarjim")
 
 **Tarjim** (ترجِم) — a local-first core engine with CLI, TUI and a local Web UI.
