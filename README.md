@@ -55,6 +55,23 @@ The Web UI opens at `http://127.0.0.1:<port>` (loopback only, access token in th
 > Tarjim builds on `yt-dlp` + `ffmpeg` and the `typer`/`fastapi` stack, so — unlike a single stdlib
 > script — it isn't one file you copy around; `uvx` is the equivalent: one command, nothing installed.
 
+> **`uvx` runs the *published* version.** `uvx --from "tarjim[web]" …` and `pipx run` fetch the
+> release from PyPI — they do **not** see uncommitted/unpublished changes in a local checkout.
+
+### Run your local source from anywhere
+
+Working on Tarjim and want the `tarjim` command, with your edits, available in every directory?
+Install it once as an **editable** tool — it reads your working tree, so changes show up on the next run
+(the served code reflects whichever git branch is checked out):
+
+```bash
+uv tool install --editable "/path/to/tarjim[web]"   # `tarjim` now on your PATH, from the source
+tarjim web -o ~/Downloads                            # run it from any folder
+```
+
+`-o ~/Downloads` sets where files are saved (otherwise they land in the current directory). Update it
+later with `uv tool upgrade tarjim`, or remove it with `uv tool uninstall tarjim`.
+
 ### Uninstall
 
 ```bash
