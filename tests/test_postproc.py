@@ -50,6 +50,13 @@ def test_no_postproc_by_default():
     assert "--postprocessor-args" not in _argv({})
 
 
+def test_aria2c_external_downloader():
+    a = _argv({"aria2c": True})
+    assert a[a.index("--downloader") + 1] == "aria2c"
+    assert a[a.index("--downloader-args") + 1] == "aria2c:-x16 -s16 -k1M"
+    assert "--downloader" not in _argv({})
+
+
 def _run():
     fns = [v for k, v in sorted(globals().items()) if k.startswith("test_") and callable(v)]
     bad = 0

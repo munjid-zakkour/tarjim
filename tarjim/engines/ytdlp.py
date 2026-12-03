@@ -114,6 +114,10 @@ class YtDlpEngine:
         if opts.get("limit_rate"):
             flags += ["--limit-rate", str(opts["limit_rate"])]
 
+        # External downloader: aria2c (multi-connection, much faster).
+        if opts.get("aria2c"):
+            flags += ["--downloader", "aria2c", "--downloader-args", "aria2c:-x16 -s16 -k1M"]
+
         redacted = list(flags)
         if opts.get("cookies"):
             flags += ["--cookies-from-browser", str(opts["cookies"])]

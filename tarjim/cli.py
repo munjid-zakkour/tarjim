@@ -45,6 +45,7 @@ def get(
     metadata: bool = typer.Option(False, "--metadata", help="Embed metadata"),
     limit_rate: str | None = typer.Option(None, "--limit-rate", help="e.g. 2M"),
     concurrent: int = typer.Option(0, "-N", "--concurrent", help="Concurrent fragments"),
+    aria2c: bool = typer.Option(False, "--aria2c", help="Use aria2c (multi-connection, faster)"),
     gallery: bool = typer.Option(False, "--gallery", help="Use gallery-dl (image galleries)"),
     recode: str | None = typer.Option(None, "--recode", help="Recode video to FMT (e.g. mp4)"),
     remux: str | None = typer.Option(None, "--remux", help="Remux container to FMT (e.g. mp4)"),
@@ -64,7 +65,7 @@ def get(
         sponsorblock_mark=(True if sponsorblock else None),
         sponsorblock_remove=(True if sponsorblock_remove else None),
         clip=clip, embed_chapters=chapters, thumbnail=thumbnail, metadata=metadata,
-        limit_rate=limit_rate, concurrent_fragments=(concurrent or None),
+        limit_rate=limit_rate, concurrent_fragments=(concurrent or None), aria2c=aria2c,
         engine=("gallery-dl" if gallery else None), recode_video=recode, remux_video=remux,
         live=live, hwaccel=hwaccel, loudnorm=loudnorm,
     )
