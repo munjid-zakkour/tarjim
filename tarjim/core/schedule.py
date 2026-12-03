@@ -5,7 +5,8 @@ A window is START-END (HH:MM). Same-day (08:00-18:00) or overnight
 """
 from __future__ import annotations
 
-from datetime import datetime, time as dtime, timedelta
+from datetime import datetime, timedelta
+from datetime import time as dtime
 
 
 def parse_hhmm(s: str) -> dtime:
