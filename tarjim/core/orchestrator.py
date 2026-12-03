@@ -134,14 +134,41 @@ class Orchestrator:
             l1, l2 = (p.strip().lower() for p in str(dual).split("+", 1))
             primary, secondary = by_lang.get(l1) or primary, by_lang.get(l2)
 
+        # Preprocess on COPIES so the user's downloaded .srt sidecars stay intact.
+        tmpdir = None
+        if opts.get("clean_subs") or opts.get("sub_offset"):
+            import shutil
+            import tempfile
+
+            from . import subs as subs_mod
+            tmpdir = tempfile.mkdtemp(prefix="tarjim_sub_")
+
+            def _prep(sp):
+                if sp is None:
+                    return None
+                dst = Path(tmpdir) / Path(sp).name
+                shutil.copy2(sp, dst)
+                if opts.get("clean_subs"):
+                    subs_mod.clean_file(dst)
+                if opts.get("sub_offset"):
+                    subs_mod.shift_file(dst, float(opts["sub_offset"]))
+                return dst
+
+            primary, secondary = _prep(primary), _prep(secondary)
+
         out_path = video.with_name(f"{video.stem}.burned.mp4")
-        ok = burn_mod.burn_subtitles(
-            video, primary, out_path,
-            style=opts.get("sub_style"), crf=int(opts.get("crf") or 18),
-            hwaccel=opts.get("hwaccel"),
-            max_size_mb=(float(opts["max_size"]) if opts.get("max_size") else None),
-            secondary_srt=secondary,
-        )
+        try:
+            ok = burn_mod.burn_subtitles(
+                video, primary, out_path,
+                style=opts.get("sub_style"), crf=int(opts.get("crf") or 18),
+                hwaccel=opts.get("hwaccel"),
+                max_size_mb=(float(opts["max_size"]) if opts.get("max_size") else None),
+                secondary_srt=secondary,
+            )
+        finally:
+            if tmpdir:
+                import shutil
+                shutil.rmtree(tmpdir, ignore_errors=True)
         return str(out_path) if ok and out_path.exists() else None
 
     def resume_all(self, opts: dict, on_progress=None) -> list[Job]:

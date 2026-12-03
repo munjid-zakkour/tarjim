@@ -72,3 +72,43 @@ def merge_files(primary_path, secondary_path, out_path) -> str:
         raise ValueError(f"no subtitle cues parsed from {primary_path}")
     Path(out_path).write_text(format_srt(merge_cues(p, s)), encoding="utf-8")
     return str(out_path)
+
+
+_SOUND = re.compile(r"[\[\(][^\]\)]{0,40}[\]\)]")   # [Music], (Applause)
+_HTML = re.compile(r"</?[a-zA-Z][^>]*>")
+
+
+def clean_cues(cues: list[Cue]) -> list[Cue]:
+    """Drop sound cues and HTML tags, collapse whitespace, remove emptied cues."""
+    out: list[Cue] = []
+    for c in cues:
+        t = _SOUND.sub("", _HTML.sub("", c.text))
+        t = re.sub(r"[ \t]+", " ", t.replace("\n", " ")).strip(" -‏‎")
+        if t:
+            out.append(Cue(c.start, c.end, t))
+    return out
+
+
+def shift_cues(cues: list[Cue], offset_ms: int) -> list[Cue]:
+    """Shift every cue; drop cues pushed entirely before zero."""
+    out: list[Cue] = []
+    for c in cues:
+        if c.end + offset_ms > 0:
+            out.append(Cue(c.start + offset_ms, c.end + offset_ms, c.text))
+    return out
+
+
+def clean_file(path) -> int:
+    """Tidy an SRT in place. Returns the number of cues removed."""
+    cues = parse_srt(Path(path).read_text(encoding="utf-8", errors="replace"))
+    cleaned = clean_cues(cues)
+    Path(path).write_text(format_srt(cleaned), encoding="utf-8")
+    return len(cues) - len(cleaned)
+
+
+def shift_file(path, offset_sec: float) -> bool:
+    """Shift an SRT in place by offset seconds (may be negative)."""
+    cues = parse_srt(Path(path).read_text(encoding="utf-8", errors="replace"))
+    shifted = shift_cues(cues, int(round(offset_sec * 1000)))
+    Path(path).write_text(format_srt(shifted), encoding="utf-8")
+    return bool(shifted)
