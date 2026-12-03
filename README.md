@@ -75,6 +75,8 @@ tarjim get "URL" --burn                  # burn Arabic subtitles in (correct ass
 tarjim get "URL" --dual-burn ar+en       # burn two languages (Arabic bottom, English top)
 tarjim get "URL" --ensure-arabic         # no Arabic subtitles? translate captions, else Whisper + translate
 tarjim config ensure_arabic on           # ...make that the default (--no-ensure-arabic skips it once)
+tarjim playlist "URL" --limit 10         # download a whole playlist/channel (first 10)
+tarjim get "URL" --dry-run               # print the download command without running it
 tarjim list                              # your downloads
 tarjim resume                            # resume interrupted jobs
 tarjim web                               # open the local Web UI

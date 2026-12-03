@@ -78,6 +78,7 @@ def get(
     loudnorm: bool = typer.Option(False, "--loudnorm", help="EBU R128 loudness normalization"),
     preset: str | None = typer.Option(None, "--preset", help="Apply a saved preset"),
     save_preset: str | None = typer.Option(None, "--save-preset", help="Save these options as a preset"),
+    dry_run: bool = typer.Option(False, "--dry-run", help="Show the download command without running it"),
     json_out: bool = typer.Option(False, "--json"),
 ):
     """Download and process a single URL."""
@@ -113,6 +114,11 @@ def get(
         store.save_preset(save_preset, opts)
         if not json_out:
             typer.secho(f"✓ saved preset '{save_preset}'", fg="green")
+    if dry_run:
+        eng = orch.select_engine(url, opts)
+        cmd = eng._build(url, orch.out_dir, opts)[1] if hasattr(eng, "_build") else f"{eng.name} {url}"
+        typer.echo(cmd)
+        raise typer.Exit()
     try:
         job = orch.add(url, **opts)
     except Exception as e:  # noqa: BLE001
@@ -303,6 +309,37 @@ def batch(
     else:
         done = sum(1 for r in results if r.get("state") == "completed")
         typer.secho(f"batch: {done}/{len(urls)} completed", fg="green" if done == len(urls) else "yellow")
+
+
+@app.command()
+def playlist(
+    url: str = typer.Argument(..., help="Playlist or channel URL"),
+    out: str = typer.Option(".", "-o", "--out"),
+    jobs: int = typer.Option(3, "-j", "--jobs", help="Concurrent downloads"),
+    limit: int = typer.Option(0, "--limit", help="Only the first N items (0 = all)"),
+    reverse: bool = typer.Option(False, "--reverse", help="Oldest first"),
+    burn: bool = typer.Option(False, "--burn", help="Burn subtitles into each video"),
+    json_out: bool = typer.Option(False, "--json"),
+):
+    """Download every video in a playlist/channel, up to `--jobs` at a time."""
+    from .core.batch import download_many
+    from .core.subscriptions import ytdlp_list_entries
+    urls = [u for _, u in ytdlp_list_entries(url)]
+    if not urls:
+        typer.secho("✗ no entries (not a playlist, or yt-dlp missing)", fg="red", err=True)
+        raise typer.Exit(2)
+    if reverse:
+        urls.reverse()
+    if limit > 0:
+        urls = urls[:limit]
+    opts = {"burn": True} if burn else {}
+    results = download_many(default_db_path(), out, urls, opts=opts, max_workers=jobs)
+    if json_out:
+        typer.echo(json.dumps(results, ensure_ascii=False))
+    else:
+        done = sum(1 for r in results if r.get("state") == "completed")
+        typer.secho(f"playlist: {done}/{len(urls)} completed",
+                    fg="green" if done == len(urls) else "yellow")
 
 
 def _course_opts(base: dict, lec: dict) -> dict:

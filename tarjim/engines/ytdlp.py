@@ -15,7 +15,7 @@ import shutil
 import subprocess
 from pathlib import Path
 
-from ..security import engine_args, guard_url, validate_clip
+from ..security import engine_args, guard_url, sanitize_filename, validate_clip
 from .base import EngineResult, ProgressEvent
 
 # [download]  42.3% of   10.00MiB at    1.20MiB/s ETA 00:05
@@ -44,7 +44,9 @@ class YtDlpEngine:
         return shutil.which(self.binary) is not None
 
     def _build(self, url: str, out_dir: str, opts: dict):
-        tmpl = str(Path(out_dir) / "%(title)s [%(id)s].%(ext)s")
+        # Honour a custom output name (-n/--name); else yt-dlp's title [id] template.
+        stem = sanitize_filename(opts["name"]) if opts.get("name") else "%(title)s [%(id)s]"
+        tmpl = str(Path(out_dir) / f"{stem}.%(ext)s")
         flags = [self.binary, "--newline", "--continue", "--ignore-config", "-o", tmpl]
         if opts.get("no_playlist", True):
             flags.append("--no-playlist")
