@@ -25,6 +25,8 @@ tarjim get "magnet:?xt=urn:btih:…" # torrent/magnet (aria2c) — auto-routed
 tarjim get "https://site/x.torrent"  # .torrent file (aria2c)
 tarjim get "<URL>" --json          # machine-readable output
 
+tarjim bilingual ar.srt en.srt -o dual.srt   # merge two subs into one dual-language .srt
+
 tarjim list                        # all jobs, newest first
 tarjim resume                      # resume jobs interrupted by a crash/restart
 tarjim rm <id>                     # remove a job from history

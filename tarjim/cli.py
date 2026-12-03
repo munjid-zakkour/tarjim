@@ -286,6 +286,26 @@ def transcribe(
         raise typer.Exit(1)
 
 
+@app.command()
+def bilingual(
+    primary: str = typer.Argument(..., help="Primary .srt (its timing is kept)"),
+    secondary: str = typer.Argument(..., help="Secondary .srt (stacked beneath each primary cue)"),
+    out: str = typer.Option(..., "-o", "--out", help="Output .srt path"),
+    json_out: bool = typer.Option(False, "--json"),
+):
+    """Merge two subtitle files into one bilingual .srt (primary timing wins)."""
+    from .core.subs import merge_files
+    try:
+        path = merge_files(primary, secondary, out)
+    except (OSError, ValueError) as e:
+        typer.secho(f"✗ {e}", fg="red", err=True)
+        raise typer.Exit(2) from e
+    if json_out:
+        typer.echo(json.dumps({"ok": True, "out": path}, ensure_ascii=False))
+    else:
+        typer.secho(f"✓ {path}", fg="green")
+
+
 subs_app = typer.Typer(help="Channel/playlist/RSS subscriptions (auto-download new items).")
 app.add_typer(subs_app, name="subs")
 
