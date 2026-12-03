@@ -13,6 +13,10 @@ permissions:
 jobs:
   release:
     runs-on: ubuntu-latest
+    env:
+      # Job-level so the signing step's `if:` can see it (step-level env is NOT
+      # in scope for that same step's `if`). Empty when no key is configured.
+      MINISIGN_SECRET_KEY: ${{ secrets.MINISIGN_SECRET_KEY }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
@@ -33,13 +37,14 @@ jobs:
 
       - name: Sign checksums (minisign, if a key is configured)
         if: ${{ env.MINISIGN_SECRET_KEY != '' }}
-        env:
-          MINISIGN_SECRET_KEY: ${{ secrets.MINISIGN_SECRET_KEY }}
         run: |
           sudo apt-get update && sudo apt-get install -y minisign
+          umask 077
           printf '%s' "$MINISIGN_SECRET_KEY" > /tmp/minisign.key
-          minisign -S -s /tmp/minisign.key -m dist/SHA256SUMS
+          # Passwordless key (generated with `minisign -G -W`) → no prompt in CI.
+          minisign -S -s /tmp/minisign.key -m dist/SHA256SUMS </dev/null
           rm -f /tmp/minisign.key
+          minisign -V -p minisign.pub -m dist/SHA256SUMS   # fail the release if the sig is bad
 
       - name: Attest build provenance
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2

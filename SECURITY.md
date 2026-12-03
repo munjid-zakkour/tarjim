@@ -27,6 +27,36 @@ Please report privately via **GitHub Security Advisories** (the repository's *Se
 
 The URL/filename sanitizers and the delete-scope logic are covered by property-based **fuzz tests** (`tests/test_security.py`). See the full [threat model](docs/security/THREAT_MODEL.md).
 
+## Verifying a release
+
+Each tagged release ships a `SHA256SUMS` file covering every artifact (wheel, sdist, SBOM), signed with [minisign](https://jedisct1.github.io/minisign/) as `SHA256SUMS.minisig`. The public key is [`minisign.pub`](minisign.pub) in this repository.
+
+Download the release files plus `SHA256SUMS`, `SHA256SUMS.minisig`, and `minisign.pub` into one folder, then:
+
+```bash
+# one-liner
+minisign -Vm SHA256SUMS -p minisign.pub && sha256sum -c SHA256SUMS
+
+# or, from a checkout
+scripts/verify-release.sh /path/to/downloaded/release
+```
+
+A good signature means the checksums are authentic; `sha256sum -c` then proves each file matches. If either step fails, **do not use the files**.
+
+### Maintainer: one-time key setup
+
+Signing is dormant until a key is configured — the release still builds, just unsigned. To enable it:
+
+```bash
+minisign -G -W -s minisign.key -p minisign.pub   # -W = no password (required for CI)
+```
+
+1. Commit `minisign.pub` to the repo root (public — safe to share).
+2. Keep `minisign.key` offline and secret (never commit it).
+3. Add its contents as the GitHub Actions secret `MINISIGN_SECRET_KEY` (*Settings → Secrets and variables → Actions*).
+
+The release workflow then signs `SHA256SUMS`, re-verifies the signature against `minisign.pub` (failing the release if it doesn't match), and attaches `SHA256SUMS.minisig`.
+
 ## Hard line (not implemented, by design)
 
 No DRM circumvention, no paywall/subscription bypass, no bundled/shared/harvested credentials or cookies. DRM-protected or subscription-gated content is detected, skipped, and explained.
