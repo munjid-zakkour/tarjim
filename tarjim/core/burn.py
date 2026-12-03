@@ -46,7 +46,10 @@ ARABIC_FONTS = ("Amiri", "Cairo", "Tajawal", "Noto Naskh Arabic", "Noto Sans Ara
 
 def has_libass() -> bool:
     """ffmpeg must expose the `ass` filter (libass) to burn with shaping=complex."""
-    r = subprocess.run(["ffmpeg", "-hide_banner", "-filters"], capture_output=True, text=True)
+    try:
+        r = subprocess.run(["ffmpeg", "-hide_banner", "-filters"], capture_output=True, text=True)
+    except OSError:
+        return False  # ffmpeg not installed
     return " ass " in (r.stdout or "")
 
 
@@ -80,20 +83,23 @@ def arabic_fonts_installed() -> list[str]:
 
 
 def _ffmpeg(*args: str) -> int:
-    return subprocess.run(
-        ["ffmpeg", "-nostdin", "-y", "-hide_banner", "-loglevel", "error", *args]
-    ).returncode
+    try:
+        return subprocess.run(
+            ["ffmpeg", "-nostdin", "-y", "-hide_banner", "-loglevel", "error", *args]
+        ).returncode
+    except OSError:
+        return 127  # ffmpeg not installed -> treat as a failed run
 
 
 def ffprobe_duration(path) -> float | None:
-    r = subprocess.run(
-        ["ffprobe", "-v", "error", "-show_entries", "format=duration",
-         "-of", "default=nk=1:nw=1", str(path)],
-        capture_output=True, text=True,
-    )
     try:
+        r = subprocess.run(
+            ["ffprobe", "-v", "error", "-show_entries", "format=duration",
+             "-of", "default=nk=1:nw=1", str(path)],
+            capture_output=True, text=True,
+        )
         return float((r.stdout or "").strip())
-    except (ValueError, TypeError):
+    except (OSError, ValueError, TypeError):
         return None
 
 
