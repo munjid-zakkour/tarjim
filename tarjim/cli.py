@@ -254,6 +254,32 @@ def schedule(
                     fg="green" if done == len(urls) else "yellow")
 
 
+@app.command()
+def transcribe(
+    file: str = typer.Argument(..., help="Local media file to transcribe"),
+    out: str | None = typer.Option(None, "-o", "--out", help="Output dir (default: the file's folder)"),
+    model: str = typer.Option("base", "--model", help="Whisper model (base, small, medium, large)"),
+    lang: str | None = typer.Option(None, "--lang", help="Language, e.g. ar (auto if unset)"),
+    diarize: bool = typer.Option(False, "--diarize", help="Label speakers (needs whisperx + HF token)"),
+    binary: str = typer.Option("whisperx", "--binary", help="Transcription tool on PATH"),
+    json_out: bool = typer.Option(False, "--json"),
+):
+    """Generate subtitles for a local media file with Whisper (optional speaker labels)."""
+    from .core.transcribe import run_transcribe
+    try:
+        res = run_transcribe(file, out, binary=binary, model=model, lang=lang, diarize=diarize)
+    except Exception as e:  # noqa: BLE001 (missing tool / file)
+        typer.secho(f"✗ {e}", fg="red", err=True)
+        raise typer.Exit(2) from e
+    if json_out:
+        typer.echo(json.dumps(res, ensure_ascii=False))
+    elif res["ok"]:
+        typer.secho(f"✓ {', '.join(res['subtitles']) or 'done'}", fg="green")
+    else:
+        typer.secho("✗ transcription failed", fg="red", err=True)
+        raise typer.Exit(1)
+
+
 subs_app = typer.Typer(help="Channel/playlist/RSS subscriptions (auto-download new items).")
 app.add_typer(subs_app, name="subs")
 
