@@ -30,6 +30,14 @@ def test_ass_filter_expr_requires_complex_shaping():
     assert r"\:" in expr                       # ':' escaped so ffmpeg parses the path
 
 
+def test_bundled_arabic_font_is_shipped_and_used():
+    # the font + its OFL must exist so burning works without system fonts
+    assert (burn.BUNDLED_FONTS_DIR / "Amiri-Regular.ttf").is_file()
+    assert (burn.BUNDLED_FONTS_DIR / "OFL.txt").is_file()
+    assert burn.DEFAULT_STYLE["font"] == burn.BUNDLED_FONT       # default uses the bundled family
+    assert "fontsdir=" in burn.ass_filter_expr("/tmp/sub.ass")   # libass pointed at the bundle
+
+
 def test_encoder_args_crf_hw_and_bitrate():
     assert burn._encoder_args(18, None, None) == ["-c:v", "libx264", "-preset", "medium", "-crf", "18"]
     assert burn._encoder_args(18, "videotoolbox", None)[:2] == ["-c:v", "h264_videotoolbox"]
