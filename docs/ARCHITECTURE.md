@@ -22,8 +22,9 @@ flowchart TD
     YT["yt-dlp (lib/pinned subprocess)"]
     HTTP["direct HTTP(S) + Range"]
     HLS["HLS/DASH via ffmpeg"]
-    GDL["gallery-dl (P1)"]
-    WH["whisper.cpp (local STT, optional)"]
+    GDL["gallery-dl (optional)"]
+    TOR["torrent — aria2c (optional)"]
+    WH["whisperx (local STT + diarization, optional)"]
   end
   SYNC["Optional sync server — Laravel 13 + Filament 5\nE2E-encrypted (libsodium); no media stored"]
 
@@ -33,7 +34,7 @@ flowchart TD
   ENG --> SEC
   ENG --> SCH
   ENG --> STORE
-  ENG --> YT & HTTP & HLS & GDL & WH
+  ENG --> YT & HTTP & HLS & GDL & TOR & WH
   Core -. opt-in, settings/history only .-> SYNC
 ```
 
@@ -74,7 +75,7 @@ Resume survives restart/crash via `.part` files + HTTP Range + yt-dlp `--continu
 ```
 tarjim/
   core/        job model, state machine, orchestrator, scheduler
-  engines/     ytdlp.py, http.py, hls.py, gallerydl.py (adapters, pinned + SHA-256 verified)
+  engines/     ytdlp.py, http.py, gallerydl.py, torrent.py (aria2c) — hardened subprocess adapters
   security/    sanitize.py (filename/URL), argguard.py (-- + reject leading -), ssrf.py, paths.py (realpath-root)
   store/       sqlite.py (WAL), migrations
   api/         fastapi app (token, Origin/Host check, CSP, SSE progress)
