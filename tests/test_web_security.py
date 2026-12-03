@@ -63,3 +63,17 @@ def test_app_js_served_no_inline_needed():
     c = _client()
     r = c.get("/app.js")
     assert r.status_code == 200 and "X-Tarjim-Token" in r.text
+
+
+def test_events_payload_is_sse_frame(tmp_path):
+    from tarjim.api.server import _events_payload
+    from tarjim.core.job import Job
+    from tarjim.store import Store
+    db = str(tmp_path / "e.db")
+    with Store(db) as st:
+        st.save(Job(url="https://x/v"))
+    frame = _events_payload(db)
+    assert frame.startswith("data: ") and frame.endswith("\n\n")
+    import json as _json
+    data = _json.loads(frame[len("data: "):].strip())
+    assert len(data["jobs"]) == 1 and data["jobs"][0]["url"] == "https://x/v"

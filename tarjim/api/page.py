@@ -102,5 +102,8 @@ $('go').onclick = async ()=>{
   tick();
 };
 $('url').addEventListener('keydown', e=>{ if(e.key==='Enter') $('go').click(); });
-setInterval(tick, 1500); tick();
+// live updates via Server-Sent Events (EventSource can't set headers -> token in query)
+const es = new EventSource('/api/events?token=' + encodeURIComponent(TOKEN));
+es.onmessage = (e)=>{ try{ render(JSON.parse(e.data).jobs||[]); }catch(_){} };
+tick();   // instant first paint while the stream connects
 """

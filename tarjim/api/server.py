@@ -8,12 +8,14 @@ Security (audit M1):
 """
 from __future__ import annotations
 
+import asyncio
+import json
 import secrets
 import threading
 from urllib.parse import urlsplit
 
 from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse
+from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse, StreamingResponse
 
 from ..core.orchestrator import Orchestrator
 from ..store import Store, default_db_path
@@ -30,6 +32,13 @@ def _is_local(hostvalue: str) -> bool:
         return False
     hn = hostvalue.rsplit(":", 1)[0].strip("[]") if ":" in hostvalue else hostvalue
     return hn in _LOOPBACK
+
+
+def _events_payload(db_path) -> str:
+    """One Server-Sent-Events frame: the current job list."""
+    with Store(db_path) as st:
+        jobs = [j.to_dict() for j in st.list()]
+    return "data: " + json.dumps({"jobs": jobs}, ensure_ascii=False) + "\n\n"
 
 
 def create_app(out_dir: str = ".", token: str | None = None,
@@ -76,6 +85,16 @@ def create_app(out_dir: str = ".", token: str | None = None,
         require_auth(request)
         with Store(db_path) as st:
             return {"jobs": [j.to_dict() for j in st.list()]}
+
+    @app.get("/api/events")
+    def events(request: Request):
+        require_auth(request)  # EventSource sends the token via ?token=
+
+        async def gen():
+            while not await request.is_disconnected():
+                yield _events_payload(db_path)
+                await asyncio.sleep(1.0)
+        return StreamingResponse(gen(), media_type="text/event-stream")
 
     @app.post("/api/jobs")
     async def create_job(request: Request):
