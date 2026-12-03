@@ -2,7 +2,9 @@
 machine and persisting every transition (so runs are resumable)."""
 from __future__ import annotations
 
+import glob
 import os
+import re
 from pathlib import Path
 
 from ..engines import GalleryDlEngine, HttpEngine, TorrentEngine, YtDlpEngine
@@ -12,10 +14,17 @@ from ..store import Store
 from .job import Job, JobState
 
 _DIRECT_EXT = {".mp4", ".mkv", ".webm", ".m4a", ".mp3", ".opus", ".flac", ".wav", ".bin", ".ts"}
+_VIDEO_EXT = {".mp4", ".mkv", ".webm", ".mov", ".ts"}
 
 
 def _is_torrent(url: str) -> bool:
     return url.startswith("magnet:") or url.split("?", 1)[0].lower().endswith(".torrent")
+
+
+def _sub_lang_of(path: Path) -> str:
+    """Language code from a yt-dlp subtitle filename ('name [id].ar.srt' -> 'ar')."""
+    m = re.search(r"\.([a-zA-Z]{2,3})(?:-[A-Za-z0-9]+)?\.srt$", path.name)
+    return m.group(1).lower() if m else "und"
 
 
 class Orchestrator:
@@ -77,6 +86,14 @@ class Orchestrator:
             job.files = res.files
             job.transition(JobState.POSTPROCESSING)
             self.store.save(job)
+            if opts.get("burn"):
+                try:
+                    burned = self._burn(res.files, opts)
+                    if burned:
+                        job.files = job.files + [burned]
+                except Exception as e:  # noqa: BLE001 (burn is best-effort post-processing)
+                    job.error = f"burn failed: {e}"
+            self.store.save(job)
             job.transition(JobState.COMPLETED)
             self.store.save(job)
         elif res.error == "canceled":
@@ -88,6 +105,44 @@ class Orchestrator:
             job.transition(JobState.FAILED)
             self.store.save(job)
         return job
+
+    def _burn(self, files: list[str], opts: dict) -> str | None:
+        """Burn subtitles into the downloaded video (Arabic shaping). Returns the
+        burned file path, or None if there is no video or no usable subtitle."""
+        from . import burn as burn_mod
+
+        video = next((Path(f) for f in files if Path(f).suffix.lower() in _VIDEO_EXT
+                      and Path(f).exists()), None)
+        if not video:
+            return None
+        srts = sorted(video.parent.glob(glob.escape(video.stem) + "*.srt"))
+        by_lang = {}
+        for s in srts:
+            by_lang.setdefault(_sub_lang_of(s), s)
+        if not by_lang:
+            return None
+
+        def pick(lang: str | None):
+            if lang and lang in by_lang:
+                return by_lang[lang]
+            return by_lang.get("ar") or next(iter(by_lang.values()))
+
+        primary = pick(opts.get("burn_lang"))
+        secondary = None
+        dual = opts.get("dual_burn")
+        if dual and "+" in str(dual):
+            l1, l2 = (p.strip().lower() for p in str(dual).split("+", 1))
+            primary, secondary = by_lang.get(l1) or primary, by_lang.get(l2)
+
+        out_path = video.with_name(f"{video.stem}.burned.mp4")
+        ok = burn_mod.burn_subtitles(
+            video, primary, out_path,
+            style=opts.get("sub_style"), crf=int(opts.get("crf") or 18),
+            hwaccel=opts.get("hwaccel"),
+            max_size_mb=(float(opts["max_size"]) if opts.get("max_size") else None),
+            secondary_srt=secondary,
+        )
+        return str(out_path) if ok and out_path.exists() else None
 
     def resume_all(self, opts: dict, on_progress=None) -> list[Job]:
         done = []

@@ -59,13 +59,19 @@ class YtDlpEngine:
         if opts.get("extractor_args"):
             flags += ["--extractor-args", str(opts["extractor_args"])]
 
-        # Subtitles (Tarjim heritage).
-        if opts.get("subtitles") or opts.get("embed_subs") or opts.get("sub_langs"):
-            flags += ["--sub-langs", str(opts.get("sub_langs") or "all")]
+        # Subtitles (Tarjim heritage). Burning needs SRT sidecars next to the
+        # video, so it forces --write-subs --convert-subs srt regardless of embed.
+        burn = opts.get("burn")
+        if opts.get("subtitles") or opts.get("embed_subs") or opts.get("sub_langs") or burn:
+            default_langs = "ar.*,en.*" if burn else "all"
+            flags += ["--sub-langs", str(opts.get("sub_langs") or default_langs)]
             if opts.get("auto_subs"):
                 flags.append("--write-auto-subs")
-            flags.append("--embed-subs" if opts.get("embed_subs") else "--write-subs")
-            if opts.get("sub_format"):
+            if burn:
+                flags += ["--write-subs", "--convert-subs", "srt"]
+            else:
+                flags.append("--embed-subs" if opts.get("embed_subs") else "--write-subs")
+            if opts.get("sub_format") and not burn:
                 flags += ["--sub-format", str(opts["sub_format"])]
 
         # SponsorBlock (remove wins over mark).

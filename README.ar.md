@@ -71,6 +71,8 @@ rm -rf "$HOME/.local/share/tarjim"                  # Linux
 ```bash
 tarjim get "https://example.com/video" -o ~/Downloads
 tarjim get "الرابط" --audio              # صوت فقط
+tarjim get "الرابط" --burn               # حرق الترجمة العربية داخل الفيديو (تشكيل صحيح)
+tarjim get "الرابط" --dual-burn ar+en    # حرق لغتين (العربية أسفل، الإنجليزية أعلى)
 tarjim list                              # تنزيلاتك
 tarjim resume                            # استئناف المهام المتوقّفة
 tarjim web                               # فتح واجهة الويب المحلية

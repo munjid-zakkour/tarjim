@@ -71,6 +71,8 @@ rm -rf "$HOME/.local/share/tarjim"                  # Linux
 ```bash
 tarjim get "https://example.com/video" -o ~/Downloads
 tarjim get "URL" --audio                 # audio only
+tarjim get "URL" --burn                  # burn Arabic subtitles in (correct ass shaping)
+tarjim get "URL" --dual-burn ar+en       # burn two languages (Arabic bottom, English top)
 tarjim list                              # your downloads
 tarjim resume                            # resume interrupted jobs
 tarjim web                               # open the local Web UI

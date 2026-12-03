@@ -1,0 +1,187 @@
+"""Burn subtitles into a video with correct Arabic shaping (ported from vidsub).
+
+ffmpeg's common ``-vf subtitles=file.srt`` forces *simple* shaping, so Arabic
+renders with broken letter-joining and reversed direction. Only the ``ass``
+filter with ``shaping=complex`` enables HarfBuzz (joining) and FriBidi
+(direction) inside libass. ``force_style`` is a ``subtitles``-filter option and
+therefore unavailable here, so we convert SRT -> ASS and rewrite the style block
+*in the file itself* — which gives finer control than ``force_style``: font,
+size, colours, outline, shadow and margins.
+
+ASS colours are **BGR**, not RGB: ``&HAABBGGRR``. White is ``&H00FFFFFF``.
+"""
+from __future__ import annotations
+
+import subprocess
+from pathlib import Path
+
+# Default subtitle appearance. Override any key via the ``style`` argument.
+DEFAULT_STYLE: dict = {
+    "font": "Cairo",          # needs Arabic glyphs; run `tarjim doctor` to check
+    "font_size": 28,
+    "font_size_top": 20,      # smaller secondary line for dual burn
+    "primary_colour": "&H00FFFFFF",
+    "outline_colour": "&H00000000",
+    "outline": 1.6,
+    "shadow": 0.6,
+    "margin_v": 24,
+}
+
+# Hardware H.264 encoders by acceleration backend (same keys as the yt-dlp engine).
+_HWENC = {
+    "videotoolbox": "h264_videotoolbox",
+    "nvenc": "h264_nvenc",
+    "qsv": "h264_qsv",
+    "vaapi": "h264_vaapi",
+    "amf": "h264_amf",
+}
+
+
+def _ffmpeg(*args: str) -> int:
+    return subprocess.run(
+        ["ffmpeg", "-nostdin", "-y", "-hide_banner", "-loglevel", "error", *args]
+    ).returncode
+
+
+def ffprobe_duration(path) -> float | None:
+    r = subprocess.run(
+        ["ffprobe", "-v", "error", "-show_entries", "format=duration",
+         "-of", "default=nk=1:nw=1", str(path)],
+        capture_output=True, text=True,
+    )
+    try:
+        return float((r.stdout or "").strip())
+    except (ValueError, TypeError):
+        return None
+
+
+def _style_line(name: str, st: dict, size: int, alignment: int, margin_v: int) -> str:
+    return (f"Style: {name},{st['font']},{size},{st['primary_colour']},&H000000FF,"
+            f"{st['outline_colour']},&H64000000,0,0,0,0,100,100,0,0,1,"
+            f"{st['outline']},{st['shadow']},{alignment},30,30,{margin_v},1")
+
+
+def srt_to_ass(srt_path, out_ass, style: dict | None = None, *, style_name: str = "Bottom",
+               alignment: int = 2, size: int | None = None, margin_v: int | None = None) -> bool:
+    """Convert SRT to ASS via ffmpeg, then inject a custom style block directly.
+
+    ``alignment`` follows the ASS numpad convention (2 = bottom-centre, 8 = top-centre).
+    """
+    st = {**DEFAULT_STYLE, **(style or {})}
+    size = size or st["font_size"]
+    margin_v = st["margin_v"] if margin_v is None else margin_v
+    out_ass = Path(out_ass)
+    raw = out_ass.with_suffix(".raw.ass")
+    if _ffmpeg("-i", str(srt_path), str(raw)) != 0 or not raw.exists():
+        return False
+    text = raw.read_text(encoding="utf-8", errors="replace")
+    lines_out, state = [], "copy"
+    for line in text.splitlines():
+        if line.strip().startswith("[V4+ Styles]"):
+            lines_out += [
+                "[V4+ Styles]",
+                "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, "
+                "BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, "
+                "BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding",
+                _style_line(style_name, st, size, alignment, margin_v),
+            ]
+            state = "skip_styles"
+            continue
+        if state == "skip_styles":
+            if line.strip().startswith("["):
+                state = "copy"
+            else:
+                continue
+        if line.startswith("Dialogue:"):
+            parts = line.split(",", 9)
+            if len(parts) >= 4:
+                parts[3] = style_name
+                line = ",".join(parts)
+        lines_out.append(line)
+    out_ass.write_text("\n".join(lines_out), encoding="utf-8")
+    raw.unlink(missing_ok=True)
+    return True
+
+
+def merge_dual_ass(ass_bottom, ass_top, out_ass) -> bool:
+    """Merge two ASS files: primary language on the bottom, secondary on top."""
+    bot = Path(ass_bottom).read_text(encoding="utf-8", errors="replace").splitlines()
+    top = Path(ass_top).read_text(encoding="utf-8", errors="replace").splitlines()
+    top_style = next((line for line in top if line.startswith("Style:")), None)
+    top_events = [line for line in top if line.startswith("Dialogue:")]
+    out, styles_added = [], False
+    for line in bot:
+        out.append(line)
+        if line.startswith("Style:") and not styles_added and top_style:
+            out.append(top_style)
+            styles_added = True
+    out += top_events
+    Path(out_ass).write_text("\n".join(out), encoding="utf-8")
+    return True
+
+
+def ass_filter_expr(ass_path) -> str:
+    # shaping=complex is REQUIRED for correct Arabic letter joining and RTL.
+    p = str(ass_path).replace("\\", "\\\\").replace(":", "\\:").replace("'", "\\'")
+    return f"ass={p}:shaping=complex"
+
+
+def compute_bitrate_k(video, max_size_mb: float, audio_k: int = 160) -> int | None:
+    """Video bitrate (kbps) that keeps the burned file at/under ``max_size_mb``."""
+    dur = ffprobe_duration(video)
+    if not dur:
+        return None
+    total_k = max_size_mb * 8192 / dur
+    return max(int(total_k - audio_k - 32), 250)  # 32k container overhead margin
+
+
+def _encoder_args(crf: int, hwaccel: str | None, bitrate_k: int | None) -> list[str]:
+    hw = _HWENC.get(str(hwaccel).lower(), "") if hwaccel else ""
+    if bitrate_k:
+        if hw:
+            return ["-c:v", hw, "-b:v", f"{bitrate_k}k"]
+        return ["-c:v", "libx264", "-preset", "medium", "-b:v", f"{bitrate_k}k",
+                "-maxrate", f"{int(bitrate_k * 1.4)}k", "-bufsize", f"{bitrate_k * 2}k"]
+    if hw:
+        return ["-c:v", hw, "-b:v", "8M"]
+    return ["-c:v", "libx264", "-preset", "medium", "-crf", str(crf)]
+
+
+def burn(video, ass_file, out_path, *, crf: int = 18, hwaccel: str | None = None,
+         max_size_mb: float | None = None) -> bool:
+    """Burn an ASS subtitle file into the video with full Arabic shaping."""
+    bitrate = compute_bitrate_k(video, max_size_mb) if max_size_mb else None
+    enc = _encoder_args(crf, hwaccel, bitrate)
+    code = _ffmpeg("-i", str(video), "-vf", ass_filter_expr(ass_file), *enc,
+                   "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "192k",
+                   "-movflags", "+faststart", str(out_path))
+    return code == 0 and Path(out_path).exists()
+
+
+def burn_subtitles(video, srt, out_path, *, style: dict | None = None, crf: int = 18,
+                   hwaccel: str | None = None, max_size_mb: float | None = None,
+                   secondary_srt=None) -> bool:
+    """High-level: SRT(s) -> styled ASS (optionally dual) -> burned MP4.
+
+    With ``secondary_srt`` the primary language is placed on the bottom and the
+    secondary on top (smaller), both burned into the frame.
+    """
+    work = Path(out_path).parent
+    ass_main = work / "_tarjim_burn.ass"
+    if not srt_to_ass(srt, ass_main, style, style_name="Bottom", alignment=2):
+        return False
+    ass_final = ass_main
+    if secondary_srt is not None:
+        top_size = {**DEFAULT_STYLE, **(style or {})}["font_size_top"]
+        ass_top = work / "_tarjim_burn_top.ass"
+        ass_dual = work / "_tarjim_burn_dual.ass"
+        if (srt_to_ass(secondary_srt, ass_top, style, style_name="Top", alignment=8,
+                       size=top_size, margin_v=16)
+                and merge_dual_ass(ass_main, ass_top, ass_dual)):
+            ass_final = ass_dual
+    try:
+        return burn(video, ass_final, out_path, crf=crf, hwaccel=hwaccel, max_size_mb=max_size_mb)
+    finally:
+        for f in (work / "_tarjim_burn.ass", work / "_tarjim_burn_top.ass",
+                  work / "_tarjim_burn_dual.ass"):
+            f.unlink(missing_ok=True)

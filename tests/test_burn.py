@@ -1,0 +1,121 @@
+"""Subtitle-burn tests: pure logic runs everywhere; the ffmpeg round-trip is
+skipped when ffmpeg/ffprobe are absent."""
+from __future__ import annotations
+
+import shutil
+import subprocess
+from pathlib import Path
+
+import pytest
+
+from tarjim.core import burn
+
+HAVE_FFMPEG = shutil.which("ffmpeg") is not None and shutil.which("ffprobe") is not None
+
+_SRT = """1
+00:00:00,200 --> 00:00:01,500
+مرحبا بالعالم
+
+2
+00:00:01,600 --> 00:00:02,800
+السلام عليكم
+"""
+
+
+# ---- pure logic (no ffmpeg) ---------------------------------------------------
+
+def test_ass_filter_expr_requires_complex_shaping():
+    expr = burn.ass_filter_expr("/tmp/a:b/sub.ass")
+    assert "shaping=complex" in expr          # the Arabic letter-joining fix
+    assert r"\:" in expr                       # ':' escaped so ffmpeg parses the path
+
+
+def test_encoder_args_crf_hw_and_bitrate():
+    assert burn._encoder_args(18, None, None) == ["-c:v", "libx264", "-preset", "medium", "-crf", "18"]
+    assert burn._encoder_args(18, "videotoolbox", None)[:2] == ["-c:v", "h264_videotoolbox"]
+    br = burn._encoder_args(20, None, 800)
+    assert "-b:v" in br and "800k" in br       # size-cap path uses target bitrate, not crf
+
+
+def test_compute_bitrate_k(monkeypatch):
+    monkeypatch.setattr(burn, "ffprobe_duration", lambda _v: 600.0)
+    assert burn.compute_bitrate_k("x", 64) == pytest.approx(64 * 8192 / 600 - 160 - 32, abs=1)
+    monkeypatch.setattr(burn, "ffprobe_duration", lambda _v: 3600.0)
+    assert burn.compute_bitrate_k("x", 1) == 250     # tiny target over a long clip clamps to 250k
+    monkeypatch.setattr(burn, "ffprobe_duration", lambda _v: None)
+    assert burn.compute_bitrate_k("x", 64) is None   # undurable -> no cap
+
+
+# ---- ffmpeg round-trip --------------------------------------------------------
+
+@pytest.mark.skipif(not HAVE_FFMPEG, reason="ffmpeg/ffprobe not installed")
+def test_srt_to_ass_injects_style(tmp_path: Path):
+    srt = tmp_path / "s.srt"
+    srt.write_text(_SRT, encoding="utf-8")
+    ass = tmp_path / "s.ass"
+    assert burn.srt_to_ass(srt, ass, {"font": "TajawalX"})
+    text = ass.read_text(encoding="utf-8")
+    assert "Style: Bottom,TajawalX," in text           # our style block was injected
+    assert "Dialogue:" in text and ",Bottom," in text   # events point at it
+    assert not (tmp_path / "s.raw.ass").exists()         # scratch cleaned up
+
+
+@pytest.mark.skipif(not HAVE_FFMPEG, reason="ffmpeg/ffprobe not installed")
+def test_burn_roundtrip_produces_video(tmp_path: Path):
+    video = tmp_path / "clip.mp4"
+    subprocess.run(["ffmpeg", "-nostdin", "-y", "-hide_banner", "-loglevel", "error",
+                    "-f", "lavfi", "-i", "color=c=black:s=320x240:d=1",
+                    "-f", "lavfi", "-i", "anullsrc", "-shortest",
+                    "-c:v", "libx264", "-t", "1", str(video)], check=True)
+    srt = tmp_path / "clip.ar.srt"
+    srt.write_text(_SRT, encoding="utf-8")
+    out = tmp_path / "clip.burned.mp4"
+    assert burn.burn_subtitles(video, srt, out, crf=28)
+    assert out.exists() and out.stat().st_size > 0
+    assert burn.ffprobe_duration(out) and burn.ffprobe_duration(out) > 0
+
+
+# ---- orchestrator wiring (ffmpeg-free; burn mocked) ---------------------------
+
+def _fake_media(tmp_path: Path):
+    stem = "clip [abc123]"            # yt-dlp style name with glob-special [id]
+    video = tmp_path / f"{stem}.mp4"
+    video.write_bytes(b"\0")
+    (tmp_path / f"{stem}.ar.srt").write_text(_SRT, encoding="utf-8")
+    (tmp_path / f"{stem}.en.srt").write_text(_SRT, encoding="utf-8")
+    return str(video)
+
+
+def test_orchestrator_burn_selects_and_appends(tmp_path, monkeypatch):
+    from tarjim.core.orchestrator import Orchestrator
+    from tarjim.engines.base import EngineResult
+    from tarjim.store import Store
+
+    video = _fake_media(tmp_path)
+    calls = {}
+
+    def fake_burn(v, primary, out_path, *, secondary_srt=None, **kw):
+        calls["primary"] = Path(primary).name
+        calls["secondary"] = Path(secondary_srt).name if secondary_srt else None
+        Path(out_path).write_bytes(b"\0")
+        return True
+
+    monkeypatch.setattr(burn, "burn_subtitles", fake_burn)
+
+    class Eng:
+        name = "fake"
+        def download(self, url, out_dir, opts, on_progress=None, cancel=None):
+            return EngineResult(ok=True, files=[video])
+
+    with Store(":memory:") as st:
+        orch = Orchestrator(st, out_dir=str(tmp_path), ytdlp=Eng(), http=Eng())
+
+        job = orch.run(orch.add("https://x.com/v"), {"burn": True})
+        assert calls["primary"].endswith(".ar.srt")        # Arabic preferred by default
+        assert any(f.endswith(".burned.mp4") for f in job.files)
+
+        orch.run(orch.add("https://x.com/v"), {"burn": True, "burn_lang": "en"})
+        assert calls["primary"].endswith(".en.srt")         # explicit language wins
+
+        orch.run(orch.add("https://x.com/v"), {"burn": True, "dual_burn": "ar+en"})
+        assert calls["primary"].endswith(".ar.srt") and calls["secondary"].endswith(".en.srt")
