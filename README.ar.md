@@ -14,7 +14,7 @@
 
 ---
 
-> **الحالة:** صدر الإصدار `2.0.0` — ملفّات موقّعة على [إصدارات GitHub](https://github.com/munjid-zakkour/tarjim/releases/tag/v2.0.0) (تحقَّق بـ[`minisign`](SECURITY.md#verifying-a-release)). النشر إلى PyPI/Docker لاحقًا.
+> **الحالة:** صدر الإصدار `2.0.0` — ملفّات موقّعة على [إصدارات GitHub](https://github.com/munjid-zakkour/tarjim/releases/tag/v2.0.0) (تحقَّق بـ[`minisign`](SECURITY.md#verifying-a-release))، وعلى [PyPI](https://pypi.org/project/tarjim/)، وكحاوية على [GHCR](https://github.com/munjid-zakkour/tarjim/pkgs/container/tarjim).
 
 ## لماذا
 
@@ -33,11 +33,37 @@
 
 ## التثبيت
 
-يتطلّب Python ≥ 3.11، مع `yt-dlp` و`ffmpeg` في مسار النظام.
+يتطلّب `yt-dlp` و`ffmpeg` في مسار النظام (وPython ≥ 3.11 لطريقتَي pip/pipx).
 
 ```bash
-pipx install tarjim            # (بعد النشر) — أو من نسخة مصدرية:
-pip install -e ".[web]"
+pipx install tarjim                           # مُستحسَن
+pip install "tarjim[web]"                     # يشمل واجهة الويب المحلية
+brew install munjid-zakkour/tarjim/tarjim     # macOS / Linux
+```
+
+**استخدمه دون تثبيت** — شغّل واجهة الويب مباشرةً من الذاكرة المؤقتة، وتُفتح في متصفّحك:
+
+```bash
+uvx --from "tarjim[web]" tarjim web           # عبر uv
+pipx run --spec "tarjim[web]" tarjim web      # عبر pipx
+```
+
+تُفتح على `http://127.0.0.1:<المنفذ>` (محليًّا فقط، مع توكن وصول في الرابط). أضِف `--port 8765` لرابط ثابت.
+
+### الحذف
+
+```bash
+pipx uninstall tarjim                                        # إن ثُبِّت بـ pipx
+pip uninstall tarjim                                         # إن ثُبِّت بـ pip
+brew uninstall tarjim && brew untap munjid-zakkour/tarjim    # إن ثُبِّت بـ Homebrew
+```
+
+ولحذف السجلّ والإعدادات المحفوظة أيضًا:
+
+```bash
+rm -rf "$HOME/Library/Application Support/tarjim"   # macOS
+rm -rf "$HOME/.local/share/tarjim"                  # Linux
+# ويندوز: احذف %APPDATA%\tarjim
 ```
 
 ## بداية سريعة

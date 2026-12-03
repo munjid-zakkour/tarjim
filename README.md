@@ -14,7 +14,7 @@ English · [العربية](README.ar.md) · [简体中文](README.zh-Hans.md) �
 
 ---
 
-> **Status:** `2.0.0` released — signed artifacts on [GitHub Releases](https://github.com/munjid-zakkour/tarjim/releases/tag/v2.0.0) (verify with [`minisign`](SECURITY.md#verifying-a-release)). PyPI/Docker publishing to follow.
+> **Status:** `2.0.0` released — signed artifacts on [GitHub Releases](https://github.com/munjid-zakkour/tarjim/releases/tag/v2.0.0) (verify with [`minisign`](SECURITY.md#verifying-a-release)), on [PyPI](https://pypi.org/project/tarjim/), and as a container on [GHCR](https://github.com/munjid-zakkour/tarjim/pkgs/container/tarjim).
 
 ## Why
 
@@ -33,11 +33,37 @@ Downloading online video *with correct subtitles* — especially correct **Arabi
 
 ## Install
 
-Requires Python ≥ 3.11, plus `yt-dlp` and `ffmpeg` on your PATH.
+Needs `yt-dlp` and `ffmpeg` on your PATH (plus Python ≥ 3.11 for the pip/pipx methods).
 
 ```bash
-pipx install tarjim            # (once published) — or, from a checkout:
-pip install -e ".[web]"
+pipx install tarjim                           # recommended
+pip install "tarjim[web]"                     # includes the local Web UI
+brew install munjid-zakkour/tarjim/tarjim     # macOS / Linux
+```
+
+**Use it without installing** — run the Web UI straight from a cache; it opens in your browser:
+
+```bash
+uvx --from "tarjim[web]" tarjim web           # with uv
+pipx run --spec "tarjim[web]" tarjim web      # with pipx
+```
+
+It opens at `http://127.0.0.1:<port>` (loopback only, access token in the URL). Add `--port 8765` for a fixed link.
+
+### Uninstall
+
+```bash
+pipx uninstall tarjim                                        # installed with pipx
+pip uninstall tarjim                                         # installed with pip
+brew uninstall tarjim && brew untap munjid-zakkour/tarjim    # installed with Homebrew
+```
+
+To also remove saved history and settings:
+
+```bash
+rm -rf "$HOME/Library/Application Support/tarjim"   # macOS
+rm -rf "$HOME/.local/share/tarjim"                  # Linux
+# Windows: delete %APPDATA%\tarjim
 ```
 
 ## Quick start
