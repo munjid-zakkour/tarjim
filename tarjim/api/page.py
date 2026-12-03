@@ -65,7 +65,8 @@ h1{font-family:"Hoefler Text",Georgia,serif;font-size:30px;font-weight:600}
  padding:3px 10px;font-size:12px;flex:none}
 .empty{color:var(--muted);text-align:center;padding:30px}
 .err{color:var(--danger);font-size:12px;margin-top:6px}
-.jbtns{display:flex;gap:6px;align-items:center}
+.jbtns{display:flex;gap:6px;align-items:center;flex-wrap:wrap;justify-content:flex-end}
+.jtools{display:flex;justify-content:flex-start;margin-bottom:10px}
 .editor{position:fixed;inset:0;background:rgba(0,0,0,.6);display:flex;align-items:center;
  justify-content:center;z-index:50;padding:20px}
 .editor[hidden]{display:none}
@@ -216,7 +217,10 @@ function meta(j){
 function render(jobs){
   const box = $('jobs');
   if(!jobs.length){ box.innerHTML='<div class="empty">لا تنزيلات بعد · No downloads yet</div>'; return; }
-  box.innerHTML = jobs.map(j=>{
+  const TERMINAL = ['completed','failed','canceled'];
+  const tools = jobs.some(j=> TERMINAL.includes(j.state))
+    ? '<div class="jtools"><button id="clearfin">مسح المنتهية · Clear finished</button></div>' : '';
+  box.innerHTML = tools + jobs.map(j=>{
     const st = STATE_AR[j.state]||j.state;
     const pct = j.state==='completed' ? 100 : Math.round(j.progress||0);
     const active = ACTIVE.includes(j.state);
@@ -224,12 +228,16 @@ function render(jobs){
     const files = (j.state==='completed' && (j.files||[]).length)
       ? `<div class="files">${j.files.map(f=>`<span>${esc(base(f))}</span>`).join('')}</div>` : '';
     const done = j.state==='completed';
+    const terminal = TERMINAL.includes(j.state);
+    const failed = j.state==='failed' || j.state==='canceled';
     const btns = j.burning ? '<span class="meta">جارٍ الحرق… · Burning…</span>'
       : done ? `<button class="x" data-ed="${esc(j.id)}">✎ الترجمة · Subtitles</button>` : '';
     return `<div class="job">
       <div class="jtop"><span class="u">${esc(j.url)}</span>
         <span class="state ${esc(j.state)}">${st}</span>
         <span class="jbtns">${btns}
+        ${failed?`<button class="x" data-retry="${esc(j.id)}">↻ إعادة · Retry</button>`:''}
+        ${terminal?`<button class="x" data-rm="${esc(j.id)}">🗑 إزالة · Remove</button>`:''}
         ${active?`<button class="x" data-id="${esc(j.id)}">إلغاء</button>`:''}</span></div>
       <div class="pbar"><i class="${pct>=100?'done':''}" style="width:${pct}%"></i></div>
       ${m?`<div class="meta">${m}</div>`:''}
@@ -239,6 +247,9 @@ function render(jobs){
   }).join('');
   box.querySelectorAll('[data-id]').forEach(b=> b.onclick=()=> jpost('/api/jobs/'+b.dataset.id+'/cancel'));
   box.querySelectorAll('[data-ed]').forEach(b=> b.onclick=()=> openEditor(b.dataset.ed));
+  box.querySelectorAll('[data-retry]').forEach(b=> b.onclick=()=> jpost('/api/jobs/'+b.dataset.retry+'/retry').then(tick));
+  box.querySelectorAll('[data-rm]').forEach(b=> b.onclick=()=> jpost('/api/jobs/'+b.dataset.rm+'/remove').then(tick));
+  const cf=$('clearfin'); if(cf) cf.onclick=()=> jpost('/api/jobs/clear').then(tick);
 }
 
 async function tick(){ try{ const d = await jget('/api/jobs'); render(d.jobs||[]); }catch(e){} }

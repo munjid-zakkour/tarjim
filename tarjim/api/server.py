@@ -38,6 +38,42 @@ def _list_srts(job) -> dict[str, Path]:
             if f.endswith(".srt") and Path(f).exists()}
 
 
+def _opts_from(data: dict) -> dict:
+    """Engine options from a create/retry request body (page controls → opts)."""
+    opts: dict = {}
+    if data.get("format"):
+        opts["format_sel"] = data["format"]
+    if data.get("audio"):
+        opts["audio_only"] = True
+    if "ensure_arabic" in data:  # the page sends an explicit on/off
+        opts["ensure_arabic"] = data["ensure_arabic"] is True
+    if data.get("embed_subs"):
+        opts["subtitles"] = opts["embed_subs"] = True
+    if data.get("thumbnail"):
+        opts["thumbnail"] = True
+    if data.get("max_height"):
+        try:
+            opts["max_height"] = int(data["max_height"])
+        except (TypeError, ValueError):
+            pass
+    if data.get("dual_burn"):            # selector "both" -> Arabic (bottom) + English (top)
+        opts["dual_burn"] = "ar+en"
+    if data.get("burn") or data.get("dual_burn"):
+        opts["burn"] = True
+    if data.get("burn_lang"):            # selector "ar"/"en" -> which single language to burn
+        opts["burn_lang"] = str(data["burn_lang"])
+    for k in ("ar_normalize", "ar_digits"):
+        if data.get(k):
+            opts[k] = True
+    style = _style_from(data)
+    if style:
+        opts["sub_style"] = style
+    for k in ("cookies", "proxy", "name"):
+        if data.get(k):
+            opts[k] = data[k]
+    return opts
+
+
 def _style_from(data: dict) -> dict:
     """Burn style dict from the page's style controls (bad values ignored)."""
     style: dict = {}
@@ -90,6 +126,8 @@ def create_app(out_dir: str = ".", token: str | None = None,
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
     cancels: dict[str, threading.Event] = {}
     burning: set[str] = set()   # job ids whose subtitles are being (re)burned
+    jobopts: dict[str, dict] = {}   # job id -> opts, so retry re-runs with the same settings
+                                    # (in-memory: forgotten on restart; retry then falls back to url+format)
 
     def check_host_origin(request: Request) -> None:
         if not _is_local(request.headers.get("host", "")):
@@ -154,54 +192,15 @@ def create_app(out_dir: str = ".", token: str | None = None,
         except Exception as e:  # noqa: BLE001 (bad/unsafe url or probe failure)
             raise HTTPException(400, str(e)) from e
 
-    @app.post("/api/jobs")
-    async def create_job(request: Request):
-        require_auth(request)
-        data = await request.json()
-        url = (data or {}).get("url", "")
-        with Store(db_path) as st:
-            orch = Orchestrator(st, out_dir)
-            try:
-                job = orch.add(url)
-            except Exception as e:  # noqa: BLE001 (unsafe/invalid url)
-                raise HTTPException(400, str(e)) from e
-        opts = {}
-        if data.get("format"):
-            opts["format_sel"] = data["format"]
-        if data.get("audio"):
-            opts["audio_only"] = True
-        if "ensure_arabic" in data:  # the page sends an explicit on/off
-            opts["ensure_arabic"] = data["ensure_arabic"] is True
-        if data.get("embed_subs"):
-            opts["subtitles"] = opts["embed_subs"] = True
-        if data.get("thumbnail"):
-            opts["thumbnail"] = True
-        if data.get("max_height"):
-            try:
-                opts["max_height"] = int(data["max_height"])
-            except (TypeError, ValueError):
-                pass
-        if data.get("dual_burn"):            # selector "both" -> Arabic (bottom) + English (top)
-            opts["dual_burn"] = "ar+en"
-        if data.get("burn") or data.get("dual_burn"):
-            opts["burn"] = True
-        if data.get("burn_lang"):            # selector "ar"/"en" -> which single language to burn
-            opts["burn_lang"] = str(data["burn_lang"])
-        for k in ("ar_normalize", "ar_digits"):
-            if data.get(k):
-                opts[k] = True
-        style = _style_from(data)
-        if style:
-            opts["sub_style"] = style
-        for k in ("cookies", "proxy", "name"):
-            if data.get(k):
-                opts[k] = data[k]
+    def _spawn(job, opts: dict) -> None:
+        """Run a job in a worker thread, persisting live progress for the SSE bar."""
         ev = threading.Event()
         cancels[job.id] = ev
+        jobopts[job.id] = opts
 
         def _work():
-            # Persist live progress (run() only saves on state transitions) so the
-            # SSE stream shows a moving bar + speed/ETA. Throttled to ~2 writes/sec.
+            # run() only saves on state transitions, so throttle-save during the
+            # download (~2 writes/sec) to keep the bar + speed/ETA moving.
             import time
             with Store(db_path) as st2:
                 last = [0.0]
@@ -215,6 +214,24 @@ def create_app(out_dir: str = ".", token: str | None = None,
                 Orchestrator(st2, out_dir).run(job, opts, on_progress=_persist, cancel=ev)
 
         threading.Thread(target=_work, daemon=True).start()
+
+    def _forget(job_id: str) -> None:
+        cancels.pop(job_id, None)
+        jobopts.pop(job_id, None)
+        burning.discard(job_id)
+
+    @app.post("/api/jobs")
+    async def create_job(request: Request):
+        require_auth(request)
+        data = await request.json()
+        url = (data or {}).get("url", "")
+        with Store(db_path) as st:
+            orch = Orchestrator(st, out_dir)
+            try:
+                job = orch.add(url)
+            except Exception as e:  # noqa: BLE001 (unsafe/invalid url)
+                raise HTTPException(400, str(e)) from e
+        _spawn(job, _opts_from(data))
         return JSONResponse(job.to_dict())
 
     @app.post("/api/jobs/{job_id}/cancel")
@@ -224,6 +241,49 @@ def create_app(out_dir: str = ".", token: str | None = None,
         if ev:
             ev.set()
         return {"ok": True}
+
+    _TERMINAL = {"completed", "failed", "canceled"}
+
+    @app.post("/api/jobs/{job_id}/retry")
+    def retry_job(job_id: str, request: Request):
+        require_auth(request)
+        with Store(db_path) as st:
+            old = st.get(job_id)
+            if not old:
+                raise HTTPException(404, "no such job")
+            if old.state.value not in ("failed", "canceled"):
+                raise HTTPException(409, "only a failed or canceled job can be retried")
+            opts = jobopts.get(job_id) or ({"format_sel": old.format_sel} if old.format_sel else {})
+            try:
+                job = Orchestrator(st, out_dir).add(old.url)
+            except Exception as e:  # noqa: BLE001 (url no longer valid)
+                raise HTTPException(400, str(e)) from e
+            st.delete(job_id)       # replace the old card with the fresh run
+        _forget(job_id)
+        _spawn(job, dict(opts))
+        return JSONResponse(job.to_dict())
+
+    @app.post("/api/jobs/{job_id}/remove")
+    def remove_job(job_id: str, request: Request):
+        require_auth(request)
+        ev = cancels.get(job_id)
+        if ev:                      # stop it first if it's still running
+            ev.set()
+        with Store(db_path) as st:
+            ok = st.delete(job_id)
+        _forget(job_id)
+        return {"ok": ok}
+
+    @app.post("/api/jobs/clear")
+    def clear_jobs(request: Request):
+        require_auth(request)
+        removed = 0
+        with Store(db_path) as st:
+            for j in st.list():
+                if j.state.value in _TERMINAL and st.delete(j.id):
+                    removed += 1
+                    _forget(j.id)
+        return {"ok": True, "removed": removed}
 
     def _srt_path(job_id: str, name: str) -> Path:
         """Resolve a job's sidecar by name, guarded against traversal."""
