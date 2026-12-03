@@ -13,6 +13,8 @@ import sys
 import threading
 from pathlib import Path
 
+import pytest
+
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from tarjim.engines.gallerydl import GalleryDlEngine  # noqa: E402
@@ -24,6 +26,8 @@ MISSING = "tarjim-no-such-binary-xyz"
 
 
 def _fake(tmp_path, name: str, body: str) -> str:
+    if sys.platform == "win32":  # POSIX /bin/sh shims aren't executable on Windows
+        pytest.skip("fake /bin/sh binaries are POSIX-only")
     p = tmp_path / name
     p.write_text("#!/bin/sh\n" + body)
     p.chmod(0o755)
