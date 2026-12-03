@@ -215,6 +215,42 @@ def batch(
         typer.secho(f"batch: {done}/{len(urls)} completed", fg="green" if done == len(urls) else "yellow")
 
 
+@app.command()
+def schedule(
+    file: str = typer.Argument(..., help="A text file of URLs, one per line (# comments ok)"),
+    window: str = typer.Option(..., "--window", help="Off-peak window START-END, e.g. 00:00-07:00"),
+    out: str = typer.Option(".", "-o", "--out"),
+    jobs: int = typer.Option(3, "-j", "--jobs", help="Concurrent downloads"),
+    json_out: bool = typer.Option(False, "--json"),
+):
+    """Wait until a time window, then download a batch (e.g. nightly)."""
+    import time as _time
+    from datetime import datetime
+
+    from .core.batch import download_many
+    from .core.schedule import parse_hhmm, seconds_until_start, within_window
+    try:
+        start_s, end_s = window.split("-")
+        start, end = parse_hhmm(start_s), parse_hhmm(end_s)
+    except Exception as e:  # noqa: BLE001
+        typer.secho(f"✗ bad --window (use START-END, e.g. 00:00-07:00): {e}", fg="red", err=True)
+        raise typer.Exit(2) from e
+    now = datetime.now()
+    if not within_window(now.time(), start, end):
+        wait = seconds_until_start(now, start)
+        typer.secho(f"waiting {wait // 3600}h{(wait % 3600) // 60:02d}m until {start_s}…", fg="yellow")
+        _time.sleep(wait)
+    urls = [ln.strip() for ln in Path(file).read_text(encoding="utf-8").splitlines()
+            if ln.strip() and not ln.strip().startswith("#")]
+    results = download_many(default_db_path(), out, urls, max_workers=jobs)
+    done = sum(1 for r in results if r.get("state") == "completed")
+    if json_out:
+        typer.echo(json.dumps(results, ensure_ascii=False))
+    else:
+        typer.secho(f"scheduled batch: {done}/{len(urls)} completed",
+                    fg="green" if done == len(urls) else "yellow")
+
+
 subs_app = typer.Typer(help="Channel/playlist/RSS subscriptions (auto-download new items).")
 app.add_typer(subs_app, name="subs")
 
