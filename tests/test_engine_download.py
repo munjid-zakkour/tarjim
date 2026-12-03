@@ -1,0 +1,133 @@
+"""Deterministic coverage of engine download() paths — no real network/tools.
+
+Subprocess engines are driven by tiny fake binaries that write into $FAKE_OUT;
+the HTTP engine is driven by a localhost server serving fixed bytes.
+"""
+from __future__ import annotations
+
+import functools
+import http.server
+import os
+import socketserver
+import sys
+import threading
+from pathlib import Path
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+from tarjim.engines.gallerydl import GalleryDlEngine  # noqa: E402
+from tarjim.engines.http import HttpEngine  # noqa: E402
+from tarjim.engines.torrent import TorrentEngine  # noqa: E402
+from tarjim.engines.ytdlp import YtDlpEngine  # noqa: E402
+
+MISSING = "tarjim-no-such-binary-xyz"
+
+
+def _fake(tmp_path, name: str, body: str) -> str:
+    p = tmp_path / name
+    p.write_text("#!/bin/sh\n" + body)
+    p.chmod(0o755)
+    return str(p)
+
+
+# ---- subprocess engines: happy paths ----------------------------------------
+
+def test_ytdlp_download_happy(tmp_path, monkeypatch):
+    out = tmp_path / "out"
+    monkeypatch.setenv("FAKE_OUT", str(out))
+    binary = _fake(tmp_path, "yt-dlp",
+                   'f="$FAKE_OUT/video.mp4"; : > "$f"\n'
+                   'printf "[download] Destination: %s\\n" "$f"\n'
+                   'printf "[download]  50.0%% at 2.0MiB/s ETA 00:05\\n"\n')
+    pct = []
+    res = YtDlpEngine(binary=binary).download(
+        "https://x.com/v", str(out), {}, on_progress=lambda e: pct.append(e.percent))
+    assert res.ok
+    assert res.files == [str(out / "video.mp4")]
+    assert 50.0 in pct
+
+
+def test_torrent_download_happy(tmp_path, monkeypatch):
+    out = tmp_path / "out"
+    monkeypatch.setenv("FAKE_OUT", str(out))
+    binary = _fake(tmp_path, "aria2c",
+                   'printf "downloading (50%%)\\n"\n'
+                   ': > "$FAKE_OUT/movie.mkv"\n'
+                   ': > "$FAKE_OUT/movie.mkv.aria2"\n')
+    pct = []
+    res = TorrentEngine(binary=binary).download(
+        "magnet:?xt=urn:btih:abc", str(out), {}, on_progress=lambda e: pct.append(e.percent))
+    assert res.ok
+    assert res.files == [str(out / "movie.mkv")]     # .aria2 control file excluded
+    assert 50.0 in pct
+
+
+def test_gallery_download_happy(tmp_path):
+    out = tmp_path / "out"
+    out.mkdir()
+    binary = _fake(tmp_path, "gallery-dl",
+                   f': > "{out}/img001.jpg"\n'
+                   f'printf "%s\\n" "{out}/img001.jpg"\n')
+    res = GalleryDlEngine(binary=binary).download("https://g.site/album", str(out), {})
+    assert res.ok and res.files == [str(out / "img001.jpg")]
+
+
+def test_gallery_download_nonzero_exit(tmp_path):
+    binary = _fake(tmp_path, "gallery-dl", 'printf "boom\\n"\nexit 3\n')
+    res = GalleryDlEngine(binary=binary).download("https://g.site/album", str(tmp_path / "o"), {})
+    assert not res.ok and "boom" in res.error
+
+
+def test_download_cancel_terminates(tmp_path, monkeypatch):
+    import threading
+    monkeypatch.setenv("FAKE_OUT", str(tmp_path))
+    binary = _fake(tmp_path, "aria2c", 'printf "line (10%%)\\n"\nsleep 5\n')
+    ev = threading.Event()
+    ev.set()                                             # cancelled before the first line is read
+    res = TorrentEngine(binary=binary).download("magnet:?xt=urn:btih:a", str(tmp_path), {}, cancel=ev)
+    assert not res.ok and res.error == "canceled"
+
+
+# ---- subprocess engines: missing binary -------------------------------------
+
+def test_subprocess_engines_report_missing(tmp_path):
+    for eng, url in ((YtDlpEngine(binary=MISSING), "https://x/v"),
+                     (GalleryDlEngine(binary=MISSING), "https://g/a"),
+                     (TorrentEngine(binary=MISSING), "magnet:?xt=urn:btih:a")):
+        res = eng.download(url, str(tmp_path), {})
+        assert not res.ok and "not installed" in res.error
+
+
+# ---- HTTP engine ------------------------------------------------------------
+
+def _serve(directory):
+    handler = functools.partial(_QuietHandler, directory=str(directory))
+    httpd = socketserver.TCPServer(("127.0.0.1", 0), handler)
+    threading.Thread(target=httpd.serve_forever, daemon=True).start()
+    return httpd, httpd.server_address[1]
+
+
+class _QuietHandler(http.server.SimpleHTTPRequestHandler):
+    def log_message(self, *a):  # keep test output clean
+        pass
+
+
+def test_http_download_happy(tmp_path):
+    srv = tmp_path / "srv"
+    srv.mkdir()
+    (srv / "clip.mp4").write_bytes(b"x" * 100_000)
+    httpd, port = _serve(srv)
+    try:
+        pct = []
+        res = HttpEngine().download(f"http://127.0.0.1:{port}/clip.mp4", str(tmp_path / "out"), {},
+                                    on_progress=lambda e: pct.append(e.percent))
+        assert res.ok and len(res.files) == 1
+        assert Path(res.files[0]).read_bytes() == b"x" * 100_000
+        assert pct and pct[-1] == 100.0
+    finally:
+        httpd.shutdown()
+
+
+def test_http_rejects_unsafe_url(tmp_path):
+    res = HttpEngine().download("-x--evil", str(tmp_path), {})
+    assert not res.ok and "unsafe" in res.error
