@@ -62,9 +62,16 @@ def test_chapters_metadata_thumbnail():
 
 
 def test_performance_flags():
-    a = _argv({"concurrent_fragments": 4, "limit_rate": "2M"})
-    assert a[a.index("--concurrent-fragments") + 1] == "4"
+    a = _argv({"concurrent_fragments": 8, "limit_rate": "2M"})
+    assert a[a.index("--concurrent-fragments") + 1] == "8"   # explicit value wins
     assert a[a.index("--limit-rate") + 1] == "2M"
+
+
+def test_concurrent_fragments_default():
+    a = _argv({})
+    assert a[a.index("--concurrent-fragments") + 1] == "4"   # sane default when unset
+    b = _argv({"aria2c": True})
+    assert "--concurrent-fragments" not in b                 # external downloader owns concurrency
 
 
 def test_secret_redaction():

@@ -114,9 +114,14 @@ class YtDlpEngine:
         if opts.get("thumbnail"):
             flags.append("--embed-thumbnail")
 
-        # Performance.
-        if opts.get("concurrent_fragments"):
-            flags += ["--concurrent-fragments", str(int(opts["concurrent_fragments"]))]
+        # Performance. Default to 4 parallel fragments (only affects HLS/DASH
+        # fragmented formats; no-op for progressive files) unless the user set
+        # it or an external downloader handles its own connection pooling.
+        frags = opts.get("concurrent_fragments")
+        if not frags and not opts.get("aria2c"):
+            frags = 4
+        if frags:
+            flags += ["--concurrent-fragments", str(int(frags))]
         if opts.get("limit_rate"):
             flags += ["--limit-rate", str(opts["limit_rate"])]
 
