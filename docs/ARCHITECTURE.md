@@ -95,7 +95,7 @@ server/        optional Laravel 13 + Filament 5 sync (separate deploy)
 | Full filename sanitizer (reserved names, trailing dots, bidi U+202E, NFC) + realpath-inside-root for write/delete | `security/sanitize.py`, `security/paths.py` | **M2** |
 | SSRF guard (block private/loopback/link-local/metadata after DNS + on redirects) in server mode | `security/ssrf.py` | **F1** |
 | Non-root container `USER` + HEALTHCHECK; CI actions pinned by SHA | `Dockerfile`, `.github/` | **H2/L1/L2** |
-| Engine binaries verified by SHA-256 before run; user-controlled update w/ rollback | `engines/` | supply chain |
+| External engines (yt-dlp/aria2c/gallery-dl/ffmpeg) resolved from `PATH` and run as hardened argument arrays (no shell); presence checked by `tarjim doctor`. *SHA-pinned binaries: planned, not yet implemented.* | `engines/` | supply chain |
 
 ## 6. Networking
 
