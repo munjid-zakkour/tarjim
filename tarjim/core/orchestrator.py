@@ -182,6 +182,14 @@ class Orchestrator:
             if not by_lang:
                 return None
 
+            # Offline translation into a missing target language (machine quality).
+            tgt = (opts.get("translate") or "").lower()
+            if tgt and tgt not in by_lang:
+                srcl, srcp = next(iter(by_lang.items()))
+                dst = Path(scratch) / f"tr.{tgt}.srt"
+                if subs_mod.translate_file(srcp, dst, srcl if srcl != "und" else "en", tgt):
+                    by_lang[tgt] = dst
+
             def pick(lang: str | None):
                 if lang and lang in by_lang:
                     return by_lang[lang]

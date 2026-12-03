@@ -223,6 +223,28 @@ def test_burn_sub_file_overrides(tmp_path, monkeypatch):
     assert seen["src"].startswith("ext.fr")                      # external sub chosen
 
 
+def test_burn_translate_adds_target(tmp_path, monkeypatch):
+    import tarjim.core.subs as subs_mod
+
+    video = tmp_path / "clip [z9].mp4"
+    video.write_bytes(b"\0")
+    (tmp_path / "clip [z9].ar.srt").write_text(_SRT, encoding="utf-8")
+
+    def fake_translate(src, out, frm, to):
+        Path(out).write_text(_SRT, encoding="utf-8")
+        return True
+
+    seen = {}
+    monkeypatch.setattr(subs_mod, "translate_file", fake_translate)
+    monkeypatch.setattr(burn, "burn_subtitles",
+                        lambda v, p, out, **kw: (seen.update(src=Path(p).name)
+                                                 or Path(out).write_bytes(b"\0") or True))
+    orch = _orch_with_video(tmp_path, monkeypatch, [str(video)])
+    orch.run(orch.add("https://x.com/v"),
+             {"burn": True, "translate": "en", "burn_lang": "en"})
+    assert seen["src"].startswith("tr.en")                       # translated track burned
+
+
 def test_burn_whisper_missing_is_graceful(tmp_path, monkeypatch):
     import tarjim.core.transcribe as tr
 

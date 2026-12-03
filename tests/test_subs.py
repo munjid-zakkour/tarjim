@@ -18,6 +18,7 @@ from tarjim.core.subs import (  # noqa: E402
     parse_srt,
     shift_cues,
     shift_file,
+    translate_file,
 )
 
 AR = """\
@@ -104,3 +105,11 @@ def test_clean_and_shift_file_in_place(tmp_path):
     assert shift_file(p, 1.0) is True
     cues = parse_srt(p.read_text(encoding="utf-8"))
     assert len(cues) == 1 and cues[0].start == 4000          # 3s + 1s shift
+
+
+def test_translate_file_graceful_without_model(tmp_path):
+    # argostranslate (or the language pair) is absent in CI -> no-op, no crash.
+    src, out = tmp_path / "s.srt", tmp_path / "o.srt"
+    src.write_text(AR, encoding="utf-8")
+    assert translate_file(src, out, "ar", "zz") is False
+    assert not out.exists()

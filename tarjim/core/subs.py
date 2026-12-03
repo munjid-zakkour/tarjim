@@ -112,3 +112,31 @@ def shift_file(path, offset_sec: float) -> bool:
     shifted = shift_cues(cues, int(round(offset_sec * 1000)))
     Path(path).write_text(format_srt(shifted), encoding="utf-8")
     return bool(shifted)
+
+
+def translate_file(src_path, out_path, from_lang: str, to_lang: str) -> bool:
+    """Translate an SRT offline with argostranslate (optional dependency).
+
+    Machine quality — review before publishing. Returns False (no-op) when
+    argostranslate or the language pair is unavailable.
+    """
+    try:
+        import argostranslate.translate as at
+    except Exception:  # noqa: BLE001 (optional dependency not installed)
+        return False
+    try:
+        tr = at.get_translation_from_codes(from_lang, to_lang)
+    except Exception:  # noqa: BLE001 (language pair model not downloaded)
+        return False
+    cues = parse_srt(Path(src_path).read_text(encoding="utf-8", errors="replace"))
+    if not cues:
+        return False
+    out: list[Cue] = []
+    for c in cues:
+        try:
+            t = tr.translate(c.text.replace("\n", " "))
+        except Exception:  # noqa: BLE001 (keep original on a per-cue failure)
+            t = c.text
+        out.append(Cue(c.start, c.end, t))
+    Path(out_path).write_text(format_srt(out), encoding="utf-8")
+    return True
