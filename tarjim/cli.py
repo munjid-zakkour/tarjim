@@ -155,6 +155,10 @@ def doctor():
         ok = ok and present
         mark = typer.style("✓", fg="green") if present else typer.style("✗", fg="red")
         typer.echo(f"  {mark} {tool}")
+    for tool in ("aria2c", "gallery-dl"):  # optional engines; absence is not a failure
+        present = shutil.which(tool) is not None
+        mark = typer.style("✓", fg="green") if present else typer.style("–", fg="yellow")
+        typer.echo(f"  {mark} {tool} (optional)")
     typer.echo(f"\n  tarjim {__version__}")
     raise typer.Exit(0 if ok else 1)
 

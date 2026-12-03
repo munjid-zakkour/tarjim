@@ -5,7 +5,7 @@ from __future__ import annotations
 import os
 from pathlib import Path
 
-from ..engines import GalleryDlEngine, HttpEngine, YtDlpEngine
+from ..engines import GalleryDlEngine, HttpEngine, TorrentEngine, YtDlpEngine
 from ..engines.base import EngineResult, ProgressEvent
 from ..security import OutsideRoot, guard_url, resolve_within_root
 from ..store import Store
@@ -14,15 +14,20 @@ from .job import Job, JobState
 _DIRECT_EXT = {".mp4", ".mkv", ".webm", ".m4a", ".mp3", ".opus", ".flac", ".wav", ".bin", ".ts"}
 
 
+def _is_torrent(url: str) -> bool:
+    return url.startswith("magnet:") or url.split("?", 1)[0].lower().endswith(".torrent")
+
+
 class Orchestrator:
     def __init__(self, store: Store, out_dir: str = ".",
                  ytdlp: YtDlpEngine | None = None, http: HttpEngine | None = None,
-                 gallery: GalleryDlEngine | None = None):
+                 gallery: GalleryDlEngine | None = None, torrent: TorrentEngine | None = None):
         self.store = store
         self.out_dir = str(Path(out_dir).expanduser())
         self.ytdlp = ytdlp or YtDlpEngine()
         self.http = http or HttpEngine()
         self.gallery = gallery or GalleryDlEngine()
+        self.torrent = torrent or TorrentEngine()
 
     def select_engine(self, url: str, opts: dict):
         if opts.get("engine") == "http":
@@ -31,11 +36,14 @@ class Orchestrator:
             return self.ytdlp
         if opts.get("engine") == "gallery-dl":
             return self.gallery
+        if opts.get("engine") == "torrent" or _is_torrent(url):
+            return self.torrent
         path = url.split("?", 1)[0].lower()
         return self.http if os.path.splitext(path)[1] in _DIRECT_EXT else self.ytdlp
 
     def add(self, url: str, kind: str = "video", **opts) -> Job:
-        guard_url(url, allow_magnet=opts.get("allow_magnet", False))  # fail fast
+        # magnets have no http scheme; allow them when the URL is a torrent input
+        guard_url(url, allow_magnet=opts.get("allow_magnet", False) or _is_torrent(url))  # fail fast
         job = Job(url=url, kind=kind, out_dir=self.out_dir,
                   engine=self.select_engine(url, opts).name,
                   format_sel=opts.get("format_sel", ""))
