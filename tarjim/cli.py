@@ -365,6 +365,24 @@ def playlist(
                     fg="green" if done == len(urls) else "yellow")
 
 
+@app.command()
+def formats(
+    url: str = typer.Argument(..., help="Video URL to probe"),
+    json_out: bool = typer.Option(False, "--json"),
+):
+    """List the video qualities (heights) a URL actually offers."""
+    from .core.subscriptions import ytdlp_formats
+    heights = ytdlp_formats(url)
+    if json_out:
+        typer.echo(json.dumps({"heights": heights}))
+        return
+    if not heights:
+        typer.secho("✗ no formats (unsupported URL, or yt-dlp missing)", fg="red", err=True)
+        raise typer.Exit(2)
+    for h in heights:
+        typer.echo(f"{h}p" + (" (4K)" if h >= 2160 else ""))
+
+
 def _course_opts(base: dict, lec: dict) -> dict:
     """Merge manifest + per-lecture options and turn a subs map into --sub-file specs."""
     opts = {**base, **(lec.get("options") or {})}

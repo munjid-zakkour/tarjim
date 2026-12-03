@@ -149,14 +149,17 @@ def render_index(token: str, ensure_arabic: bool = False) -> str:
       <label><input id="arnorm" type="checkbox"> تطبيع عربي · Normalize Arabic</label>
       <label><input id="ardig" type="checkbox"> أرقام عربية ٠-٩ · Arabic digits</label>
       <label class="sel">الجودة القصوى · Max quality
-        <select id="quality">
-          <option value="">تلقائي · Auto</option>
-          <option value="2160">2160p (4K)</option>
-          <option value="1440">1440p</option>
-          <option value="1080">1080p</option>
-          <option value="720">720p</option>
-          <option value="480">480p</option>
-        </select>
+        <span class="controls">
+          <select id="quality">
+            <option value="">تلقائي · Auto</option>
+            <option value="2160">2160p (4K)</option>
+            <option value="1440">1440p</option>
+            <option value="1080">1080p</option>
+            <option value="720">720p</option>
+            <option value="480">480p</option>
+          </select>
+          <button type="button" id="probe" title="افحص الجودات المتاحة · List available qualities">فحص · Probe</button>
+        </span>
       </label>
       <label class="sel style-row">تنسيق الحرق · Burn style
         <span class="controls">
@@ -285,6 +288,24 @@ $('go').onclick = async ()=>{
   tick();
 };
 $('url').addEventListener('keydown', e=>{ if(e.key==='Enter') $('go').click(); });
+
+// probe the pasted URL for the qualities it actually offers, then fill the picker
+$('probe').onclick = async ()=>{
+  const url = $('url').value.trim(); if(!url) return;
+  const b = $('probe'), was = b.textContent; b.disabled = true; b.textContent = '… · Probing';
+  try{
+    const d = await jget('/api/formats?url=' + encodeURIComponent(url));
+    const hs = (d && d.heights) || [];
+    const q = $('quality'); q.innerHTML = '<option value="">تلقائي · Auto</option>';
+    for(const h of hs){
+      const o = document.createElement('option');
+      o.value = h; o.textContent = h + 'p' + (h>=2160?' (4K)':'');
+      q.appendChild(o);
+    }
+    b.textContent = hs.length ? (hs.length + ' جودة · formats') : 'لا جودات · none';
+  }catch(e){ b.textContent = 'تعذّر · failed'; }
+  finally{ b.disabled = false; setTimeout(()=>{ b.textContent = was; }, 2500); }
+};
 // live updates via Server-Sent Events (EventSource can't set headers -> token in query)
 const es = new EventSource('/api/events?token=' + encodeURIComponent(TOKEN));
 es.onmessage = (e)=>{ try{ render(JSON.parse(e.data).jobs||[]); }catch(_){} };
