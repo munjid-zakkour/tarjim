@@ -27,6 +27,45 @@ def _sub_lang_of(path: Path) -> str:
     return m.group(1).lower() if m else "und"
 
 
+def _load_sub_file(spec: str, dest_dir: str) -> tuple[str, Path] | None:
+    """Fetch/convert an external subtitle given as ``[LANG=]PATH_OR_URL``.
+
+    Local files and http(s) URLs are supported; vtt/ass/ssa are converted to
+    srt via ffmpeg. Returns (lang, srt_path) or None. The URL is validated by
+    ``guard_url`` (scheme allowlist); it is the user's own CLI input.
+    """
+    import shutil
+
+    from .burn import _ffmpeg
+
+    lang, src = "ar", spec
+    m = re.match(r"^([A-Za-z]{2,3})=(.+)$", spec)
+    if m:
+        lang, src = m.group(1).lower(), m.group(2)
+    raw = Path(dest_dir) / f"ext.{lang}.raw"
+    if re.match(r"^https?://", src):
+        import urllib.request
+        guard_url(src)  # scheme allowlist; reject leading '-'
+        req = urllib.request.Request(src, headers={"User-Agent": "Mozilla/5.0"})
+        try:
+            with urllib.request.urlopen(req, timeout=30) as resp:  # noqa: S310 (scheme guarded)
+                raw.write_bytes(resp.read())
+        except OSError:
+            return None
+    else:
+        p = Path(src).expanduser()
+        if not p.is_file():
+            return None
+        shutil.copy2(p, raw)
+    srt = Path(dest_dir) / f"ext.{lang}.srt"
+    head = raw.read_bytes()[:512].lstrip()
+    if b"-->" in head and b"WEBVTT" not in head:
+        raw.replace(srt)  # already SRT-like
+    elif _ffmpeg("-i", str(raw), str(srt)) != 0 or not srt.exists():
+        return None
+    return lang, srt
+
+
 class Orchestrator:
     def __init__(self, store: Store, out_dir: str = ".",
                  ytdlp: YtDlpEngine | None = None, http: HttpEngine | None = None,
@@ -109,65 +148,68 @@ class Orchestrator:
     def _burn(self, files: list[str], opts: dict) -> str | None:
         """Burn subtitles into the downloaded video (Arabic shaping). Returns the
         burned file path, or None if there is no video or no usable subtitle."""
+        import shutil
+        import tempfile
+
         from . import burn as burn_mod
+        from . import subs as subs_mod
 
         video = next((Path(f) for f in files if Path(f).suffix.lower() in _VIDEO_EXT
                       and Path(f).exists()), None)
         if not video:
             return None
-        srts = sorted(video.parent.glob(glob.escape(video.stem) + "*.srt"))
-        by_lang = {}
-        for s in srts:
-            by_lang.setdefault(_sub_lang_of(s), s)
-        if not by_lang and opts.get("whisper"):
-            wlang = opts.get("whisper_lang") or "ar"
-            try:
-                from .transcribe import run_transcribe
-                res = run_transcribe(str(video), out_dir=str(video.parent), lang=wlang,
-                                     model=opts.get("whisper_model") or "base")
-                if res.get("ok") and res.get("subtitles"):
-                    by_lang[wlang] = Path(res["subtitles"][0])
-            except (RuntimeError, OSError):
-                pass  # whisperx missing / failed -> just skip burning
-        if not by_lang:
-            return None
 
-        def pick(lang: str | None):
-            if lang and lang in by_lang:
-                return by_lang[lang]
-            return by_lang.get("ar") or next(iter(by_lang.values()))
-
-        primary = pick(opts.get("burn_lang"))
-        secondary = None
-        dual = opts.get("dual_burn")
-        if dual and "+" in str(dual):
-            l1, l2 = (p.strip().lower() for p in str(dual).split("+", 1))
-            primary, secondary = by_lang.get(l1) or primary, by_lang.get(l2)
-
-        # Preprocess on COPIES so the user's downloaded .srt sidecars stay intact.
-        tmpdir = None
-        if opts.get("clean_subs") or opts.get("sub_offset"):
-            import shutil
-            import tempfile
-
-            from . import subs as subs_mod
-            tmpdir = tempfile.mkdtemp(prefix="tarjim_sub_")
-
-            def _prep(sp):
-                if sp is None:
-                    return None
-                dst = Path(tmpdir) / Path(sp).name
-                shutil.copy2(sp, dst)
-                if opts.get("clean_subs"):
-                    subs_mod.clean_file(dst)
-                if opts.get("sub_offset"):
-                    subs_mod.shift_file(dst, float(opts["sub_offset"]))
-                return dst
-
-            primary, secondary = _prep(primary), _prep(secondary)
-
-        out_path = video.with_name(f"{video.stem}.burned.mp4")
+        scratch = tempfile.mkdtemp(prefix="tarjim_sub_")
         try:
+            by_lang: dict[str, Path] = {}
+            for s in sorted(video.parent.glob(glob.escape(video.stem) + "*.srt")):
+                by_lang.setdefault(_sub_lang_of(s), s)
+            # external subtitle (--sub-file) overrides the same-language platform sub
+            if opts.get("sub_file"):
+                loaded = _load_sub_file(str(opts["sub_file"]), scratch)
+                if loaded:
+                    by_lang[loaded[0]] = loaded[1]
+            if not by_lang and opts.get("whisper"):
+                wlang = opts.get("whisper_lang") or "ar"
+                try:
+                    from .transcribe import run_transcribe
+                    res = run_transcribe(str(video), out_dir=str(video.parent), lang=wlang,
+                                         model=opts.get("whisper_model") or "base")
+                    if res.get("ok") and res.get("subtitles"):
+                        by_lang[wlang] = Path(res["subtitles"][0])
+                except (RuntimeError, OSError):
+                    pass  # whisperx missing / failed -> just skip burning
+            if not by_lang:
+                return None
+
+            def pick(lang: str | None):
+                if lang and lang in by_lang:
+                    return by_lang[lang]
+                return by_lang.get("ar") or next(iter(by_lang.values()))
+
+            primary = pick(opts.get("burn_lang"))
+            secondary = None
+            dual = opts.get("dual_burn")
+            if dual and "+" in str(dual):
+                l1, l2 = (p.strip().lower() for p in str(dual).split("+", 1))
+                primary, secondary = by_lang.get(l1) or primary, by_lang.get(l2)
+
+            # Preprocess on COPIES so the user's downloaded .srt sidecars stay intact.
+            if opts.get("clean_subs") or opts.get("sub_offset"):
+                def _prep(sp):
+                    if sp is None:
+                        return None
+                    dst = Path(scratch) / f"prep_{Path(sp).name}"
+                    shutil.copy2(sp, dst)
+                    if opts.get("clean_subs"):
+                        subs_mod.clean_file(dst)
+                    if opts.get("sub_offset"):
+                        subs_mod.shift_file(dst, float(opts["sub_offset"]))
+                    return dst
+
+                primary, secondary = _prep(primary), _prep(secondary)
+
+            out_path = video.with_name(f"{video.stem}.burned.mp4")
             ok = burn_mod.burn_subtitles(
                 video, primary, out_path,
                 style=opts.get("sub_style"), crf=int(opts.get("crf") or 18),
@@ -175,11 +217,9 @@ class Orchestrator:
                 max_size_mb=(float(opts["max_size"]) if opts.get("max_size") else None),
                 secondary_srt=secondary,
             )
+            return str(out_path) if ok and out_path.exists() else None
         finally:
-            if tmpdir:
-                import shutil
-                shutil.rmtree(tmpdir, ignore_errors=True)
-        return str(out_path) if ok and out_path.exists() else None
+            shutil.rmtree(scratch, ignore_errors=True)
 
     def resume_all(self, opts: dict, on_progress=None) -> list[Job]:
         done = []

@@ -194,6 +194,35 @@ def test_burn_whisper_fallback_when_no_subs(tmp_path, monkeypatch):
     assert any(f.endswith(".burned.mp4") for f in job.files)
 
 
+def test_load_sub_file_local_and_lang(tmp_path):
+    from tarjim.core.orchestrator import _load_sub_file
+
+    ext = tmp_path / "mysubs.srt"
+    ext.write_text(_SRT, encoding="utf-8")
+    scratch = tmp_path / "scratch"
+    scratch.mkdir()
+    lang, path = _load_sub_file(f"en={ext}", str(scratch))
+    assert lang == "en" and "-->" in path.read_text(encoding="utf-8")
+    assert _load_sub_file(str(ext), str(scratch))[0] == "ar"     # default language
+    assert _load_sub_file("fr=/no/such/file.srt", str(scratch)) is None
+
+
+def test_burn_sub_file_overrides(tmp_path, monkeypatch):
+    video = tmp_path / "clip [z9].mp4"
+    video.write_bytes(b"\0")
+    (tmp_path / "clip [z9].ar.srt").write_text(_SRT, encoding="utf-8")
+    ext = tmp_path / "french.srt"
+    ext.write_text(_SRT, encoding="utf-8")
+    seen = {}
+    monkeypatch.setattr(burn, "burn_subtitles",
+                        lambda v, p, out, **kw: (seen.update(src=Path(p).name)
+                                                 or Path(out).write_bytes(b"\0") or True))
+    orch = _orch_with_video(tmp_path, monkeypatch, [str(video)])
+    orch.run(orch.add("https://x.com/v"),
+             {"burn": True, "sub_file": f"fr={ext}", "burn_lang": "fr"})
+    assert seen["src"].startswith("ext.fr")                      # external sub chosen
+
+
 def test_burn_whisper_missing_is_graceful(tmp_path, monkeypatch):
     import tarjim.core.transcribe as tr
 
