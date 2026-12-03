@@ -21,6 +21,7 @@ from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse, Str
 
 from ..core import subs as _subs
 from ..core.burn import ass_colour
+from ..core.job import JobState
 from ..core.orchestrator import _TRUE, Orchestrator, _find_video, _sub_lang_of
 from ..core.subscriptions import ytdlp_formats
 from ..security import OutsideRoot, resolve_within_root
@@ -36,6 +37,42 @@ def _list_srts(job) -> dict[str, Path]:
                 if s.exists()}
     return {Path(f).name: Path(f) for f in job.files
             if f.endswith(".srt") and Path(f).exists()}
+
+
+def _opts_from(data: dict) -> dict:
+    """Engine options from a create/retry request body (page controls → opts)."""
+    opts: dict = {}
+    if data.get("format"):
+        opts["format_sel"] = data["format"]
+    if data.get("audio"):
+        opts["audio_only"] = True
+    if "ensure_arabic" in data:  # the page sends an explicit on/off
+        opts["ensure_arabic"] = data["ensure_arabic"] is True
+    if data.get("embed_subs"):
+        opts["subtitles"] = opts["embed_subs"] = True
+    if data.get("thumbnail"):
+        opts["thumbnail"] = True
+    if data.get("max_height"):
+        try:
+            opts["max_height"] = int(data["max_height"])
+        except (TypeError, ValueError):
+            pass
+    if data.get("dual_burn"):            # selector "both" -> Arabic (bottom) + English (top)
+        opts["dual_burn"] = "ar+en"
+    if data.get("burn") or data.get("dual_burn"):
+        opts["burn"] = True
+    if data.get("burn_lang"):            # selector "ar"/"en" -> which single language to burn
+        opts["burn_lang"] = str(data["burn_lang"])
+    for k in ("ar_normalize", "ar_digits"):
+        if data.get(k):
+            opts[k] = True
+    style = _style_from(data)
+    if style:
+        opts["sub_style"] = style
+    for k in ("cookies", "proxy", "name"):
+        if data.get(k):
+            opts[k] = data[k]
+    return opts
 
 
 def _style_from(data: dict) -> dict:
@@ -67,19 +104,20 @@ def _is_local(hostvalue: str) -> bool:
     return hn in _LOOPBACK
 
 
-def _job_dicts(db_path, burning=()) -> list[dict]:
+def _job_dicts(db_path, annotate=None) -> list[dict]:
     with Store(db_path) as st:
         out = []
         for j in st.list():
             d = j.to_dict()
-            d["burning"] = j.id in burning
+            if annotate:
+                d.update(annotate(j))
             out.append(d)
     return out
 
 
-def _events_payload(db_path, burning=()) -> str:
+def _events_payload(db_path, annotate=None) -> str:
     """One Server-Sent-Events frame: the current job list."""
-    jobs = _job_dicts(db_path, burning)
+    jobs = _job_dicts(db_path, annotate)
     return "data: " + json.dumps({"jobs": jobs}, ensure_ascii=False) + "\n\n"
 
 
@@ -90,6 +128,21 @@ def create_app(out_dir: str = ".", token: str | None = None,
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
     cancels: dict[str, threading.Event] = {}
     burning: set[str] = set()   # job ids whose subtitles are being (re)burned
+    jobopts: dict[str, dict] = {}   # job id -> opts, so retry re-runs with the same settings
+                                    # (in-memory: forgotten on restart; retry then falls back to url+format)
+    # --- scheduler: cap concurrency so jobs queue, and can be paused / reordered ---
+    sched = threading.Lock()
+    order: list[str] = []       # queued job ids, in the order they'll start
+    running: set[str] = set()   # job ids whose worker thread is live
+    paused: set[str] = set()    # job ids the user is holding (skipped by the scheduler)
+    holds: set[str] = set()     # running jobs told to stop for a pause (keep .part, re-queue)
+
+    def _max_concurrent() -> int:
+        with Store(db_path) as st:
+            try:
+                return max(1, int(st.get_setting("max_concurrent") or 3))
+            except (TypeError, ValueError):
+                return 3
 
     def check_host_origin(request: Request) -> None:
         if not _is_local(request.headers.get("host", "")):
@@ -133,7 +186,7 @@ def create_app(out_dir: str = ".", token: str | None = None,
     @app.get("/api/jobs")
     def list_jobs(request: Request):
         require_auth(request)
-        return {"jobs": _job_dicts(db_path, burning)}
+        return {"jobs": _job_dicts(db_path, _annotate)}
 
     @app.get("/api/events")
     def events(request: Request):
@@ -141,7 +194,7 @@ def create_app(out_dir: str = ".", token: str | None = None,
 
         async def gen():
             while not await request.is_disconnected():
-                yield _events_payload(db_path, burning)
+                yield _events_payload(db_path, _annotate)
                 await asyncio.sleep(1.0)
         return StreamingResponse(gen(), media_type="text/event-stream")
 
@@ -154,6 +207,83 @@ def create_app(out_dir: str = ".", token: str | None = None,
         except Exception as e:  # noqa: BLE001 (bad/unsafe url or probe failure)
             raise HTTPException(400, str(e)) from e
 
+    def _annotate(job) -> dict:
+        waiting = job.id in order and job.id not in paused and job.id not in running
+        pos = ([i for i in order if i not in paused].index(job.id) + 1
+               if waiting else None)
+        return {"burning": job.id in burning, "paused": job.id in paused,
+                "waiting": waiting, "pos": pos}
+
+    def _run_job(job, opts: dict) -> None:
+        """Worker body: run the job, throttle-saving progress, then free the slot."""
+        ev = cancels[job.id]
+
+        def _work():
+            import time
+            paused_stop = False
+            try:
+                with Store(db_path) as st2:
+                    last = [0.0]
+
+                    def _persist(_pev):
+                        now = time.monotonic()
+                        if now - last[0] >= 0.5:
+                            last[0] = now
+                            st2.save(job)
+
+                    Orchestrator(st2, out_dir).run(job, opts, on_progress=_persist, cancel=ev)
+                    if job.id in holds and job.state == JobState.CANCELED:
+                        paused_stop = True        # a pause stopped it (not a real cancel)
+                        job.state = JobState.QUEUED   # hold as QUEUED so resume can re-run it
+                        st2.save(job)
+            finally:
+                with sched:
+                    running.discard(job.id)
+                    holds.discard(job.id)
+                    if paused_stop and job.id not in order:
+                        order.append(job.id)      # keep it queued (held) for resume
+                _pump()
+
+        threading.Thread(target=_work, daemon=True).start()
+
+    def _pump() -> None:
+        """Start as many queued, un-paused jobs as the concurrency cap allows."""
+        maxc = _max_concurrent()
+        while True:
+            with sched:
+                if len(running) >= maxc:
+                    return
+                nxt = next((i for i in order if i not in paused), None)
+                if nxt is None:
+                    return
+                order.remove(nxt)
+                running.add(nxt)
+            with Store(db_path) as st:
+                job = st.get(nxt)
+            if job is None:          # vanished (removed) — drop and keep going
+                with sched:
+                    running.discard(nxt)
+                continue
+            _run_job(job, jobopts.get(nxt, {}))
+
+    def _enqueue(job, opts: dict) -> None:
+        cancels[job.id] = threading.Event()
+        jobopts[job.id] = opts
+        with sched:
+            order.append(job.id)
+        _pump()
+
+    def _forget(job_id: str) -> None:
+        cancels.pop(job_id, None)
+        jobopts.pop(job_id, None)
+        burning.discard(job_id)
+        with sched:
+            if job_id in order:
+                order.remove(job_id)
+            running.discard(job_id)
+            paused.discard(job_id)
+            holds.discard(job_id)
+
     @app.post("/api/jobs")
     async def create_job(request: Request):
         require_auth(request)
@@ -165,65 +295,106 @@ def create_app(out_dir: str = ".", token: str | None = None,
                 job = orch.add(url)
             except Exception as e:  # noqa: BLE001 (unsafe/invalid url)
                 raise HTTPException(400, str(e)) from e
-        opts = {}
-        if data.get("format"):
-            opts["format_sel"] = data["format"]
-        if data.get("audio"):
-            opts["audio_only"] = True
-        if "ensure_arabic" in data:  # the page sends an explicit on/off
-            opts["ensure_arabic"] = data["ensure_arabic"] is True
-        if data.get("embed_subs"):
-            opts["subtitles"] = opts["embed_subs"] = True
-        if data.get("thumbnail"):
-            opts["thumbnail"] = True
-        if data.get("max_height"):
-            try:
-                opts["max_height"] = int(data["max_height"])
-            except (TypeError, ValueError):
-                pass
-        if data.get("dual_burn"):            # selector "both" -> Arabic (bottom) + English (top)
-            opts["dual_burn"] = "ar+en"
-        if data.get("burn") or data.get("dual_burn"):
-            opts["burn"] = True
-        if data.get("burn_lang"):            # selector "ar"/"en" -> which single language to burn
-            opts["burn_lang"] = str(data["burn_lang"])
-        for k in ("ar_normalize", "ar_digits"):
-            if data.get(k):
-                opts[k] = True
-        style = _style_from(data)
-        if style:
-            opts["sub_style"] = style
-        for k in ("cookies", "proxy", "name"):
-            if data.get(k):
-                opts[k] = data[k]
-        ev = threading.Event()
-        cancels[job.id] = ev
-
-        def _work():
-            # Persist live progress (run() only saves on state transitions) so the
-            # SSE stream shows a moving bar + speed/ETA. Throttled to ~2 writes/sec.
-            import time
-            with Store(db_path) as st2:
-                last = [0.0]
-
-                def _persist(_pev):
-                    now = time.monotonic()
-                    if now - last[0] >= 0.5:
-                        last[0] = now
-                        st2.save(job)
-
-                Orchestrator(st2, out_dir).run(job, opts, on_progress=_persist, cancel=ev)
-
-        threading.Thread(target=_work, daemon=True).start()
+        _enqueue(job, _opts_from(data))
         return JSONResponse(job.to_dict())
 
     @app.post("/api/jobs/{job_id}/cancel")
     def cancel_job(job_id: str, request: Request):
         require_auth(request)
+        with sched:
+            queued = job_id in order and job_id not in running
+            if queued:
+                order.remove(job_id)
+        if queued:          # not started yet — cancel it outright
+            paused.discard(job_id)
+            with Store(db_path) as st:
+                job = st.get(job_id)
+                if job and job.state not in (JobState.COMPLETED, JobState.CANCELED):
+                    job.state = JobState.CANCELED
+                    st.save(job)
+        else:
+            ev = cancels.get(job_id)
+            if ev:
+                ev.set()
+        return {"ok": True}
+
+    @app.post("/api/jobs/{job_id}/pause")
+    def pause_job(job_id: str, request: Request):
+        require_auth(request)
+        if job_id not in order and job_id not in running:
+            raise HTTPException(409, "only a queued or running job can be paused")
+        paused.add(job_id)
         ev = cancels.get(job_id)
-        if ev:
+        if job_id in running and ev:   # stop the download; .part is kept for resume
+            holds.add(job_id)
             ev.set()
         return {"ok": True}
+
+    @app.post("/api/jobs/{job_id}/resume")
+    def resume_job(job_id: str, request: Request):
+        require_auth(request)
+        paused.discard(job_id)
+        with sched:
+            if job_id not in order and job_id not in running:
+                order.append(job_id)
+        _pump()
+        return {"ok": True}
+
+    @app.post("/api/jobs/{job_id}/move")
+    async def move_job(job_id: str, request: Request):
+        require_auth(request)
+        data = await request.json() or {}
+        step = -1 if str(data.get("dir")) == "up" else 1   # up = starts sooner
+        with sched:
+            if job_id not in order:
+                raise HTTPException(409, "only a waiting job can be reordered")
+            i = order.index(job_id)
+            j = max(0, min(len(order) - 1, i + step))
+            order.insert(j, order.pop(i))
+        return {"ok": True}
+
+    _TERMINAL = {"completed", "failed", "canceled"}
+
+    @app.post("/api/jobs/{job_id}/retry")
+    def retry_job(job_id: str, request: Request):
+        require_auth(request)
+        with Store(db_path) as st:
+            old = st.get(job_id)
+            if not old:
+                raise HTTPException(404, "no such job")
+            if old.state.value not in ("failed", "canceled"):
+                raise HTTPException(409, "only a failed or canceled job can be retried")
+            opts = jobopts.get(job_id) or ({"format_sel": old.format_sel} if old.format_sel else {})
+            try:
+                job = Orchestrator(st, out_dir).add(old.url)
+            except Exception as e:  # noqa: BLE001 (url no longer valid)
+                raise HTTPException(400, str(e)) from e
+            st.delete(job_id)       # replace the old card with the fresh run
+        _forget(job_id)
+        _enqueue(job, dict(opts))
+        return JSONResponse(job.to_dict())
+
+    @app.post("/api/jobs/{job_id}/remove")
+    def remove_job(job_id: str, request: Request):
+        require_auth(request)
+        ev = cancels.get(job_id)
+        if ev:                      # stop it first if it's still running
+            ev.set()
+        with Store(db_path) as st:
+            ok = st.delete(job_id)
+        _forget(job_id)
+        return {"ok": ok}
+
+    @app.post("/api/jobs/clear")
+    def clear_jobs(request: Request):
+        require_auth(request)
+        removed = 0
+        with Store(db_path) as st:
+            for j in st.list():
+                if j.state.value in _TERMINAL and st.delete(j.id):
+                    removed += 1
+                    _forget(j.id)
+        return {"ok": True, "removed": removed}
 
     def _srt_path(job_id: str, name: str) -> Path:
         """Resolve a job's sidecar by name, guarded against traversal."""
