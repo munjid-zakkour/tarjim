@@ -32,6 +32,13 @@ h1{font-family:"Hoefler Text",Georgia,serif;font-size:30px;font-weight:600}
  padding:3px 10px;font-size:12px}
 .empty{color:var(--muted);text-align:center;padding:30px}
 .err{color:var(--danger);font-size:12px;margin-top:6px}
+:focus-visible{outline:2px solid var(--accent2);outline-offset:2px}
+/* High-contrast: follows the OS "increase contrast" setting (no toggle, no JS). */
+@media (prefers-contrast:more){
+ :root{--muted:var(--text);--line:var(--text)}
+ #url,.job,.x{border-width:2px}
+ #go,.x{outline:1px solid currentColor}
+}
 """
 
 _MARK = ('<svg width="26" height="26" viewBox="0 0 64 64">'
