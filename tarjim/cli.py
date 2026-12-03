@@ -6,7 +6,9 @@ Commands: get · batch · list · rm · resume · subs · doctor · web.
 from __future__ import annotations
 
 import json
+import re
 import shutil
+import subprocess
 from pathlib import Path
 
 import typer
@@ -270,6 +272,104 @@ def batch(
     else:
         done = sum(1 for r in results if r.get("state") == "completed")
         typer.secho(f"batch: {done}/{len(urls)} completed", fg="green" if done == len(urls) else "yellow")
+
+
+def _course_opts(base: dict, lec: dict) -> dict:
+    """Merge manifest + per-lecture options and turn a subs map into --sub-file specs."""
+    opts = {**base, **(lec.get("options") or {})}
+    subs = lec.get("subs") or lec.get("subtitles") or {}
+    sf = [f"{k}={v}" for k, v in subs.items()] if isinstance(subs, dict) else list(subs)
+    if sf:
+        opts["sub_file"] = sf
+    opts["burn"] = bool(opts.get("burn") or sf or opts.get("whisper") or opts.get("translate"))
+    return opts
+
+
+@app.command()
+def course(
+    file: str = typer.Argument(..., help="JSON manifest: lectures with a video URL and per-language subtitle URLs"),
+    out: str = typer.Option(".", "-o", "--out"),
+    json_out: bool = typer.Option(False, "--json"),
+):
+    """Download a course from a JSON manifest (video + external subtitles per lecture)."""
+    data = json.loads(Path(file).read_text(encoding="utf-8"))
+    manifest = {"lectures": data} if isinstance(data, list) else data
+    lectures = manifest.get("lectures") or manifest.get("items") or []
+    if not lectures:
+        typer.secho("✗ no lectures in manifest (expected a 'lectures' array)", fg="red", err=True)
+        raise typer.Exit(2)
+    outdir = out if out != "." else manifest.get("outdir", out)
+    base = manifest.get("options") or {}
+    store = _store()
+    orch = Orchestrator(store, outdir)
+    results = []
+    for lec in lectures:
+        if isinstance(lec, str):
+            lec = {"video": lec}
+        url = lec.get("video") or lec.get("url")
+        if not url:
+            results.append({"error": "lecture has no video URL"})
+            continue
+        opts = _course_opts(base, lec)
+        try:
+            job = orch.run(orch.add(url, **opts), opts)
+            got = store.get(job.id)
+            results.append(got.to_dict() if got else {"url": url, "error": "lost"})
+        except Exception as e:  # noqa: BLE001 (unsafe URL / engine error)
+            results.append({"url": url, "error": str(e)})
+    if json_out:
+        typer.echo(json.dumps(results, ensure_ascii=False))
+    else:
+        done = sum(1 for r in results if r.get("state") == "completed")
+        typer.secho(f"course: {done}/{len(results)} completed",
+                    fg="green" if done == len(results) else "yellow")
+
+
+_CLIPBOARD = (["pbpaste"], ["wl-paste", "-n"], ["xclip", "-selection", "clipboard", "-o"],
+              ["powershell", "-NoProfile", "-Command", "Get-Clipboard"])
+_URL_RE = re.compile(r"https?://[^\s'\"<>]+")
+
+
+def _clipboard_read() -> str | None:
+    for cmd in _CLIPBOARD:
+        if shutil.which(cmd[0]):
+            try:
+                r = subprocess.run(cmd, capture_output=True, text=True, timeout=5)
+                if r.returncode == 0:
+                    return r.stdout
+            except (OSError, subprocess.SubprocessError):
+                continue
+    return None
+
+
+@app.command()
+def watch(
+    out: str = typer.Option(".", "-o", "--out"),
+    burn: bool = typer.Option(False, "--burn", help="Burn subtitles into each video"),
+):
+    """Watch the clipboard and download any video URL you copy (Ctrl+C to stop)."""
+    import time
+    if _clipboard_read() is None:
+        typer.secho("✗ no clipboard tool (Linux: install xclip or wl-clipboard)", fg="red", err=True)
+        raise typer.Exit(2)
+    typer.echo("Watching clipboard — copy a video URL to download it. Ctrl+C to stop.")
+    orch = Orchestrator(_store(), out)
+    seen: set[str] = set()
+    try:
+        while True:
+            m = _URL_RE.search(_clipboard_read() or "")
+            if m and m.group(0) not in seen:
+                url = m.group(0)
+                seen.add(url)
+                typer.secho(f"→ {url}", fg="magenta")
+                try:
+                    orch.run(orch.add(url, burn=burn), {"burn": burn})
+                    typer.secho("  ✓ done — waiting for the next URL…", fg="green")
+                except Exception as e:  # noqa: BLE001 (keep watching after a failed URL)
+                    typer.secho(f"  ✗ {e}", fg="red", err=True)
+            time.sleep(1.0)
+    except KeyboardInterrupt:
+        typer.echo("\nstopped")
 
 
 @app.command()

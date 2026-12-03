@@ -164,9 +164,10 @@ class Orchestrator:
             by_lang: dict[str, Path] = {}
             for s in sorted(video.parent.glob(glob.escape(video.stem) + "*.srt")):
                 by_lang.setdefault(_sub_lang_of(s), s)
-            # external subtitle (--sub-file) overrides the same-language platform sub
-            if opts.get("sub_file"):
-                loaded = _load_sub_file(str(opts["sub_file"]), scratch)
+            # external subtitle(s) (--sub-file / course subs) override same-lang platform subs
+            sf = opts.get("sub_file")
+            for spec in (sf if isinstance(sf, list) else [sf] if sf else []):
+                loaded = _load_sub_file(str(spec), scratch)
                 if loaded:
                     by_lang[loaded[0]] = loaded[1]
             if not by_lang and opts.get("whisper"):
