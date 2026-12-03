@@ -41,14 +41,19 @@ pip install "tarjim[web]"                     # includes the local Web UI
 brew install munjid-zakkour/tarjim/tarjim     # macOS / Linux
 ```
 
-**Use it without installing** — run the Web UI straight from a cache; it opens in your browser:
+**Use it without installing** — no `pip install`, no virtualenv to activate. `uvx`/`pipx run`
+build and run Tarjim in a throwaway environment on the fly (Python ≥ 3.11, plus `yt-dlp`/`ffmpeg`):
 
 ```bash
-uvx --from "tarjim[web]" tarjim web           # with uv
-pipx run --spec "tarjim[web]" tarjim web      # with pipx
+uvx --from "tarjim[web]" tarjim web           # the local Web UI, opens in your browser
+uvx --from tarjim tarjim get "URL" --burn     # or any CLI command
+pipx run --spec "tarjim[web]" tarjim web      # same, with pipx
 ```
 
-It opens at `http://127.0.0.1:<port>` (loopback only, access token in the URL). Add `--port 8765` for a fixed link.
+The Web UI opens at `http://127.0.0.1:<port>` (loopback only, access token in the URL). Add `--port 8765` for a fixed link.
+
+> Tarjim builds on `yt-dlp` + `ffmpeg` and the `typer`/`fastapi` stack, so — unlike a single stdlib
+> script — it isn't one file you copy around; `uvx` is the equivalent: one command, nothing installed.
 
 ### Uninstall
 
