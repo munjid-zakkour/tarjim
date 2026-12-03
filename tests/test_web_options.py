@@ -52,3 +52,24 @@ def test_plain_burn_without_dual(tmp_path, monkeypatch):
     c.post("/api/jobs", json={"url": "https://x.com/v", "burn": True},
            headers={"X-Tarjim-Token": "t"})
     assert seen["opts"]["burn"] is True and "dual_burn" not in seen["opts"]
+
+
+def test_style_and_arabic_opts(tmp_path, monkeypatch):
+    seen: dict = {}
+    c = _client(tmp_path, monkeypatch, seen)
+    c.post("/api/jobs", json={"url": "https://x.com/v", "sub_color": "#FF0000",
+                              "sub_size": 32, "sub_margin": 40, "sub_outline": 2.0,
+                              "ar_normalize": True, "ar_digits": True},
+           headers={"X-Tarjim-Token": "t"})
+    o = seen["opts"]
+    assert o["ar_normalize"] is True and o["ar_digits"] is True
+    s = o["sub_style"]
+    assert s["primary_colour"] == "&H000000FF" and s["font_size"] == 32
+    assert s["margin_v"] == 40 and s["outline"] == 2.0
+
+
+def test_page_has_style_editor_and_preview(tmp_path, monkeypatch):
+    c = _client(tmp_path, monkeypatch, {})
+    html = c.get("/").text
+    assert 'id="color"' in html and 'id="pv"' in html and 'id="arnorm"' in html
+    assert "updatePreview" in c.get("/app.js").text

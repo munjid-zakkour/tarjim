@@ -27,6 +27,23 @@ def _store() -> Store:
     return Store()
 
 
+def _sub_style(font=None, size=None, color=None, outline=None, margin=None) -> dict:
+    """Build a burn style dict from CLI/web inputs (empty keys omitted)."""
+    from .core.burn import ass_colour
+    style: dict = {}
+    if font:
+        style["font"] = font
+    if size:
+        style["font_size"] = int(size)
+    if color:
+        style["primary_colour"] = ass_colour(color)
+    if outline is not None:
+        style["outline"] = float(outline)
+    if margin is not None:
+        style["margin_v"] = int(margin)
+    return style
+
+
 @app.command()
 def get(
     url: str = typer.Argument(..., help="Video or direct media URL"),
@@ -52,6 +69,11 @@ def get(
     sub_offset: float | None = typer.Option(None, "--sub-offset", help="Shift subtitles by seconds (e.g. -1.5)"),
     sub_font: str | None = typer.Option(None, "--sub-font", help="Burned subtitle font (needs Arabic glyphs)"),
     sub_size: int | None = typer.Option(None, "--sub-size", help="Burned subtitle font size"),
+    sub_color: str | None = typer.Option(None, "--sub-color", help="Subtitle colour: #RRGGBB or a name"),
+    sub_outline: float | None = typer.Option(None, "--sub-outline", help="Outline thickness (default 1.6)"),
+    sub_margin: int | None = typer.Option(None, "--sub-margin", help="Bottom margin in px (default 24)"),
+    ar_normalize: bool = typer.Option(False, "--ar-normalize", help="Normalize Arabic (drop tashkeel/tatweel, unify alef)"),
+    ar_digits: bool = typer.Option(False, "--ar-digits", help="Convert digits to Arabic-Indic ٠-٩"),
     sub_file: str | None = typer.Option(None, "--sub-file", help="External subtitle to burn: [LANG=]PATH_OR_URL"),
     translate: str | None = typer.Option(None, "--translate", help="Translate subtitles to LANG offline (argos), then burn"),
     ensure_arabic: bool | None = typer.Option(
@@ -91,7 +113,8 @@ def get(
         burn=(burn or whisper or bool(sub_file) or bool(translate)), burn_lang=burn_lang,
         dual_burn=dual_burn, crf=crf, max_size=max_size, sub_file=sub_file, translate=translate,
         max_height=max_height, clean_subs=clean_subs, sub_offset=sub_offset,
-        sub_style=({k: v for k, v in (("font", sub_font), ("font_size", sub_size)) if v} or None),
+        ar_normalize=ar_normalize, ar_digits=ar_digits,
+        sub_style=(_sub_style(sub_font, sub_size, sub_color, sub_outline, sub_margin) or None),
         whisper=whisper, whisper_lang=whisper_lang, whisper_model=whisper_model,
         sponsorblock_mark=(True if sponsorblock else None),
         sponsorblock_remove=(True if sponsorblock_remove else None),

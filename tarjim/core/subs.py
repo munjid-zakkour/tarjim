@@ -114,6 +114,38 @@ def shift_file(path, offset_sec: float) -> bool:
     return bool(shifted)
 
 
+_AR_DIGITS = str.maketrans("0123456789", "٠١٢٣٤٥٦٧٨٩")
+_ALEF = str.maketrans("أإآ", "ااا")
+_HARAKAT = re.compile("[ً-ْٰـ]")  # tashkeel + superscript-alef + tatweel
+
+
+def to_arabic_digits(text: str) -> str:
+    """Western digits 0-9 → Arabic-Indic ٠-٩."""
+    return text.translate(_AR_DIGITS)
+
+
+def normalize_arabic(text: str) -> str:
+    """Display normalization: drop tashkeel/tatweel and unify the hamza-alef forms.
+
+    Conservative on meaning: ya (ي/ى) and ta-marbuta (ة) are left untouched.
+    """
+    return _HARAKAT.sub("", text).translate(_ALEF)
+
+
+def transform_file(path, *, normalize: bool = False, digits: bool = False) -> bool:
+    """Normalize Arabic text and/or convert digits in an SRT, in place."""
+    cues = parse_srt(Path(path).read_text(encoding="utf-8", errors="replace"))
+    if not cues:
+        return False
+    out: list[Cue] = []
+    for c in cues:
+        t = normalize_arabic(c.text) if normalize else c.text
+        t = to_arabic_digits(t) if digits else t
+        out.append(Cue(c.start, c.end, t))
+    Path(path).write_text(format_srt(out), encoding="utf-8")
+    return True
+
+
 def translate_file(src_path, out_path, from_lang: str, to_lang: str) -> bool:
     """Translate an SRT offline with argostranslate (optional dependency).
 

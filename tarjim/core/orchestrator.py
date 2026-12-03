@@ -270,7 +270,8 @@ class Orchestrator:
                 primary, secondary = by_lang.get(l1) or primary, by_lang.get(l2)
 
             # Preprocess on COPIES so the user's downloaded .srt sidecars stay intact.
-            if opts.get("clean_subs") or opts.get("sub_offset"):
+            if (opts.get("clean_subs") or opts.get("sub_offset")
+                    or opts.get("ar_normalize") or opts.get("ar_digits")):
                 def _prep(sp):
                     if sp is None:
                         return None
@@ -280,6 +281,9 @@ class Orchestrator:
                         subs_mod.clean_file(dst)
                     if opts.get("sub_offset"):
                         subs_mod.shift_file(dst, float(opts["sub_offset"]))
+                    if opts.get("ar_normalize") or opts.get("ar_digits"):
+                        subs_mod.transform_file(dst, normalize=bool(opts.get("ar_normalize")),
+                                                digits=bool(opts.get("ar_digits")))
                     return dst
 
                 primary, secondary = _prep(primary), _prep(secondary)

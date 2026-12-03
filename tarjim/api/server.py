@@ -17,9 +17,27 @@ from urllib.parse import urlsplit
 from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse, StreamingResponse
 
+from ..core.burn import ass_colour
 from ..core.orchestrator import _TRUE, Orchestrator
 from ..store import Store, default_db_path
 from .page import APP_JS, FAVICON_SVG, render_index
+
+
+def _style_from(data: dict) -> dict:
+    """Burn style dict from the page's style controls (bad values ignored)."""
+    style: dict = {}
+    if data.get("sub_color"):
+        style["primary_colour"] = ass_colour(data["sub_color"])
+    if data.get("sub_font"):
+        style["font"] = str(data["sub_font"])
+    for src, dst, cast in (("sub_size", "font_size", int), ("sub_margin", "margin_v", int),
+                           ("sub_outline", "outline", float)):
+        if data.get(src) not in (None, ""):
+            try:
+                style[dst] = cast(data[src])
+            except (TypeError, ValueError):
+                pass
+    return style
 
 _CSP = ("default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
         "img-src 'self' data:; connect-src 'self'; base-uri 'none'; "
@@ -134,6 +152,12 @@ def create_app(out_dir: str = ".", token: str | None = None,
             opts["dual_burn"] = "ar+en"
         if data.get("burn") or data.get("dual_burn"):
             opts["burn"] = True
+        for k in ("ar_normalize", "ar_digits"):
+            if data.get(k):
+                opts[k] = True
+        style = _style_from(data)
+        if style:
+            opts["sub_style"] = style
         for k in ("cookies", "proxy", "name"):
             if data.get(k):
                 opts[k] = data[k]

@@ -43,6 +43,24 @@ _HWENC = {
 ARABIC_FONTS = ("Amiri", "Cairo", "Tajawal", "Noto Naskh Arabic", "Noto Sans Arabic",
                 "Geeza Pro", "Scheherazade", "Noto Kufi Arabic")
 
+_NAMED_COLOURS = {"white": "FFFFFF", "black": "000000", "yellow": "FFFF00", "red": "FF0000",
+                  "green": "00C853", "blue": "2979FF", "cyan": "00E5FF", "orange": "FF9100"}
+
+
+def ass_colour(value: str) -> str:
+    """'#RRGGBB' / 'RRGGBB' / a colour name / an '&H…' value → ASS BGR '&H00BBGGRR'.
+
+    Falls back to the default primary colour on anything unparseable.
+    """
+    v = str(value).strip()
+    if v.upper().startswith("&H"):
+        return v
+    hexv = _NAMED_COLOURS.get(v.lower(), v.lstrip("#"))
+    if len(hexv) != 6 or any(c not in "0123456789abcdefABCDEF" for c in hexv):
+        return DEFAULT_STYLE["primary_colour"]
+    rr, gg, bb = hexv[0:2], hexv[2:4], hexv[4:6]
+    return f"&H00{bb}{gg}{rr}".upper()
+
 
 def has_libass() -> bool:
     """ffmpeg must expose the `ass` filter (libass) to burn with shaping=complex."""

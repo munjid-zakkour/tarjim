@@ -35,6 +35,19 @@ h1{font-family:"Hoefler Text",Georgia,serif;font-size:30px;font-weight:600}
 .grid select{background:var(--bg);border:1px solid var(--line);border-radius:8px;color:var(--text);
  padding:5px 8px;font-size:13px;margin-inline-start:auto}
 .sel{grid-column:1 / -1}
+.style-row .controls{display:flex;gap:8px;margin-inline-start:auto;align-items:center}
+.style-row input[type=number]{width:60px;background:var(--bg);border:1px solid var(--line);
+ border-radius:8px;color:var(--text);padding:5px 6px;font-size:13px}
+.style-row input[type=color]{width:36px;height:30px;border:1px solid var(--line);border-radius:8px;
+ background:var(--bg);padding:2px;cursor:pointer}
+.preview{margin:0 16px 16px;height:120px;border-radius:10px;border:1px solid var(--line);
+ background:
+  repeating-linear-gradient(45deg,rgba(255,255,255,.03) 0 10px,transparent 10px 20px),
+  linear-gradient(135deg,#1b2436,#0c1118);
+ display:flex;align-items:flex-end;justify-content:center;overflow:hidden}
+.preview b{font-family:"Cairo","Geeza Pro",sans-serif;color:#fff;font-size:28px;font-weight:400;
+ padding-bottom:24px;text-align:center;direction:rtl;max-width:92%;
+ text-shadow:0 0 1.6px #000,0 0 1.6px #000,1px 1px .8px #000}
 .job{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:14px 16px;margin-bottom:12px}
 .jtop{display:flex;justify-content:space-between;align-items:center;font-size:13px;margin-bottom:8px;gap:10px}
 .jtop .u{color:var(--muted);direction:ltr;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -107,6 +120,8 @@ def render_index(token: str, ensure_arabic: bool = False) -> str:
       <label><input id="embed" type="checkbox"> تضمين الترجمة كمسار · Embed subtitle track</label>
       <label><input id="audio" type="checkbox"> صوت فقط · Audio only</label>
       <label><input id="thumb" type="checkbox"> الصورة المصغّرة · Thumbnail</label>
+      <label><input id="arnorm" type="checkbox"> تطبيع عربي · Normalize Arabic</label>
+      <label><input id="ardig" type="checkbox"> أرقام عربية ٠-٩ · Arabic digits</label>
       <label class="sel">الجودة القصوى · Max quality
         <select id="quality">
           <option value="">تلقائي · Auto</option>
@@ -117,7 +132,16 @@ def render_index(token: str, ensure_arabic: bool = False) -> str:
           <option value="480">480p</option>
         </select>
       </label>
+      <label class="sel style-row">تنسيق الحرق · Burn style
+        <span class="controls">
+          <input id="color" type="color" value="#ffffff" title="اللون · Colour">
+          <input id="size" type="number" min="12" max="72" placeholder="28" title="الحجم · Size">
+          <input id="outline" type="number" min="0" max="6" step="0.2" placeholder="1.6" title="الحدّ · Outline">
+          <input id="margin" type="number" min="0" max="120" placeholder="24" title="الهامش · Margin">
+        </span>
+      </label>
     </div>
+    <div class="preview"><b id="pv">نموذج ترجمة عربية · ١٢٣</b></div>
   </details>
   <div id="jobs"><div class="empty">لا تنزيلات بعد · No downloads yet</div></div>
 </div>
@@ -180,9 +204,32 @@ function collectOpts(url){
   if($('embed').checked) o.embed_subs = true;
   if($('audio').checked) o.audio = true;
   if($('thumb').checked) o.thumbnail = true;
+  if($('arnorm').checked) o.ar_normalize = true;
+  if($('ardig').checked) o.ar_digits = true;
   if($('quality').value) o.max_height = parseInt($('quality').value, 10);
+  if($('color').value.toLowerCase() !== '#ffffff') o.sub_color = $('color').value;
+  if($('size').value) o.sub_size = parseInt($('size').value, 10);
+  if($('outline').value) o.sub_outline = parseFloat($('outline').value);
+  if($('margin').value) o.sub_margin = parseInt($('margin').value, 10);
   return o;
 }
+
+const AR = '٠١٢٣٤٥٦٧٨٩';
+function updatePreview(){
+  const pv = $('pv');
+  const o = parseFloat($('outline').value) || 1.6;
+  pv.style.color = $('color').value || '#fff';
+  pv.style.fontSize = ($('size').value || 28) + 'px';
+  pv.style.paddingBottom = ($('margin').value || 24) + 'px';
+  const sh = `0 0 ${o}px #000, 0 0 ${o}px #000, 1px 1px .8px #000`;
+  pv.style.textShadow = sh;
+  const digits = $('ardig').checked ? AR[1]+AR[2]+AR[3] : '123';
+  pv.textContent = 'نموذج ترجمة عربية · ' + digits;
+}
+['color','size','outline','margin','ardig'].forEach(id=>{
+  $(id).addEventListener('input', updatePreview);
+});
+updatePreview();
 
 $('go').onclick = async ()=>{
   const url = $('url').value.trim(); if(!url) return;
