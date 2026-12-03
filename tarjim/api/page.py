@@ -221,24 +221,30 @@ function render(jobs){
   const tools = jobs.some(j=> TERMINAL.includes(j.state))
     ? '<div class="jtools"><button id="clearfin">مسح المنتهية · Clear finished</button></div>' : '';
   box.innerHTML = tools + jobs.map(j=>{
-    const st = STATE_AR[j.state]||j.state;
+    const terminal = TERMINAL.includes(j.state);
+    const paused = !!j.paused, waiting = !!j.waiting;
+    const active = ACTIVE.includes(j.state) && !terminal && !paused && !waiting;
     const pct = j.state==='completed' ? 100 : Math.round(j.progress||0);
-    const active = ACTIVE.includes(j.state);
+    let st = STATE_AR[j.state]||j.state;
+    if(paused) st = 'موقوف · Paused';
+    else if(waiting) st = 'في الطابور · Queued #'+j.pos;
     const m = active ? meta(j) : '';
     const files = (j.state==='completed' && (j.files||[]).length)
       ? `<div class="files">${j.files.map(f=>`<span>${esc(base(f))}</span>`).join('')}</div>` : '';
     const done = j.state==='completed';
-    const terminal = TERMINAL.includes(j.state);
     const failed = j.state==='failed' || j.state==='canceled';
     const btns = j.burning ? '<span class="meta">جارٍ الحرق… · Burning…</span>'
       : done ? `<button class="x" data-ed="${esc(j.id)}">✎ الترجمة · Subtitles</button>` : '';
     return `<div class="job">
       <div class="jtop"><span class="u">${esc(j.url)}</span>
-        <span class="state ${esc(j.state)}">${st}</span>
+        <span class="state ${esc(paused?'paused':j.state)}">${st}</span>
         <span class="jbtns">${btns}
+        ${waiting?`<button class="x" data-up="${esc(j.id)}" title="قدّم · Earlier">▲</button><button class="x" data-down="${esc(j.id)}" title="أخّر · Later">▼</button>`:''}
+        ${paused?`<button class="x" data-resume="${esc(j.id)}">▶ استئناف · Resume</button>`:''}
+        ${(active||waiting)?`<button class="x" data-pause="${esc(j.id)}">⏸ إيقاف · Pause</button>`:''}
         ${failed?`<button class="x" data-retry="${esc(j.id)}">↻ إعادة · Retry</button>`:''}
         ${terminal?`<button class="x" data-rm="${esc(j.id)}">🗑 إزالة · Remove</button>`:''}
-        ${active?`<button class="x" data-id="${esc(j.id)}">إلغاء</button>`:''}</span></div>
+        ${(active||waiting||paused)?`<button class="x" data-id="${esc(j.id)}">إلغاء</button>`:''}</span></div>
       <div class="pbar"><i class="${pct>=100?'done':''}" style="width:${pct}%"></i></div>
       ${m?`<div class="meta">${m}</div>`:''}
       ${files}
@@ -249,6 +255,10 @@ function render(jobs){
   box.querySelectorAll('[data-ed]').forEach(b=> b.onclick=()=> openEditor(b.dataset.ed));
   box.querySelectorAll('[data-retry]').forEach(b=> b.onclick=()=> jpost('/api/jobs/'+b.dataset.retry+'/retry').then(tick));
   box.querySelectorAll('[data-rm]').forEach(b=> b.onclick=()=> jpost('/api/jobs/'+b.dataset.rm+'/remove').then(tick));
+  box.querySelectorAll('[data-pause]').forEach(b=> b.onclick=()=> jpost('/api/jobs/'+b.dataset.pause+'/pause').then(tick));
+  box.querySelectorAll('[data-resume]').forEach(b=> b.onclick=()=> jpost('/api/jobs/'+b.dataset.resume+'/resume').then(tick));
+  box.querySelectorAll('[data-up]').forEach(b=> b.onclick=()=> jpost('/api/jobs/'+b.dataset.up+'/move',{dir:'up'}).then(tick));
+  box.querySelectorAll('[data-down]').forEach(b=> b.onclick=()=> jpost('/api/jobs/'+b.dataset.down+'/move',{dir:'down'}).then(tick));
   const cf=$('clearfin'); if(cf) cf.onclick=()=> jpost('/api/jobs/clear').then(tick);
 }
 
