@@ -73,3 +73,16 @@ def test_page_has_style_editor_and_preview(tmp_path, monkeypatch):
     html = c.get("/").text
     assert 'id="color"' in html and 'id="pv"' in html and 'id="arnorm"' in html
     assert "updatePreview" in c.get("/app.js").text
+
+
+def test_burn_language_selector(tmp_path, monkeypatch):
+    seen: dict = {}
+    c = _client(tmp_path, monkeypatch, seen)
+    h = {"X-Tarjim-Token": "t"}
+    # "one language" path: burn a single chosen language
+    c.post("/api/jobs", json={"url": "https://x.com/v", "burn": True, "burn_lang": "en"}, headers=h)
+    assert seen["opts"]["burn"] is True and seen["opts"]["burn_lang"] == "en"
+    # the page offers none / ar / en / both
+    html = c.get("/").text
+    assert 'id="burnsel"' in html
+    assert 'value="ar+en"' in html and 'value="en"' in html and 'value=""' in html
