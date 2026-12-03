@@ -14,7 +14,7 @@
 
 ---
 
-> **الحالة:** قيد إعادة البناء (`2.0.0-dev`). لم يُنشَر بعد في أي سجلّ حزم.
+> **الحالة:** صدر الإصدار `2.0.0` — ملفّات موقّعة على [إصدارات GitHub](https://github.com/munjid-zakkour/tarjim/releases/tag/v2.0.0) (تحقَّق بـ[`minisign`](SECURITY.md#verifying-a-release)). النشر إلى PyPI/Docker لاحقًا.
 
 ## لماذا
 

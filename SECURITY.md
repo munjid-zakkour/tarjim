@@ -2,7 +2,7 @@
 
 ## Supported versions
 
-Tarjim is pre-release (`2.0.0-dev`). Security fixes target the latest `main`/`rebuild` branch until the first tagged release.
+Tarjim `2.0.0` is released. Security fixes target the latest `2.0.x` and `main`.
 
 ## Reporting a vulnerability
 

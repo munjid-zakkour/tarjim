@@ -12,7 +12,7 @@ Apache-2.0 · keine Werbung · standardmäßig keine Telemetrie
 
 </div>
 
-> Übersetzung ist ein Entwurf, bitte prüfen (needs-review). Status: Neuaufbau läuft (`2.0.0-dev`), noch nicht veröffentlicht.
+> Übersetzung ist ein Entwurf, bitte prüfen (needs-review). Status: Version `2.0.0` veröffentlicht — signierte Artefakte in den GitHub Releases; PyPI/Docker folgen.
 
 ## Warum
 

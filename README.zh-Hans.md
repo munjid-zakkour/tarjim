@@ -12,7 +12,7 @@ Apache-2.0 · 无广告 · 默认无遥测
 
 </div>
 
-> 翻译为草稿，欢迎校对 (needs-review)。状态：重建中（`2.0.0-dev`），尚未发布到任何软件仓库。
+> 翻译为草稿，欢迎校对 (needs-review)。状态：`2.0.0` 已发布 —— GitHub Releases 提供签名文件；PyPI/Docker 稍后。
 
 ## 为什么
 

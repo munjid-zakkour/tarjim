@@ -14,7 +14,7 @@ English · [العربية](README.ar.md) · [简体中文](README.zh-Hans.md) �
 
 ---
 
-> **Status:** rebuild in progress (`2.0.0-dev`). Not yet published to any package registry.
+> **Status:** `2.0.0` released — signed artifacts on [GitHub Releases](https://github.com/munjid-zakkour/tarjim/releases/tag/v2.0.0) (verify with [`minisign`](SECURITY.md#verifying-a-release)). PyPI/Docker publishing to follow.
 
 ## Why
 

@@ -12,7 +12,7 @@ Apache-2.0 · reklamsız · varsayılan olarak telemetri yok
 
 </div>
 
-> Çeviri taslaktır, gözden geçirilmeli (needs-review). Durum: yeniden yapım sürüyor (`2.0.0-dev`), henüz yayımlanmadı.
+> Çeviri taslaktır, gözden geçirilmeli (needs-review). Durum: `2.0.0` sürümü yayımlandı — GitHub Releases'te imzalı dosyalar; PyPI/Docker yakında.
 
 ## Neden
 

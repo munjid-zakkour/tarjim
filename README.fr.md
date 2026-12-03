@@ -12,7 +12,7 @@ Apache-2.0 · sans pub · sans télémétrie par défaut
 
 </div>
 
-> Traduction en brouillon, à relire (needs-review). État : reconstruction en cours (`2.0.0-dev`), pas encore publiée.
+> Traduction en brouillon, à relire (needs-review). État : version `2.0.0` publiée — artefacts signés sur les Releases GitHub ; PyPI/Docker à venir.
 
 ## Pourquoi
 

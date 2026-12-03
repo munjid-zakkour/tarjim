@@ -12,7 +12,7 @@ Apache-2.0 · sin anuncios · sin telemetría por defecto
 
 </div>
 
-> Traducción en borrador, pendiente de revisión (needs-review). Estado: reconstrucción en curso (`2.0.0-dev`), aún sin publicar.
+> Traducción en borrador, pendiente de revisión (needs-review). Estado: versión `2.0.0` publicada — artefactos firmados en GitHub Releases; PyPI/Docker próximamente.
 
 ## Por qué
 
