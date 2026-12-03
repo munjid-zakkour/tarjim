@@ -65,6 +65,26 @@ h1{font-family:"Hoefler Text",Georgia,serif;font-size:30px;font-weight:600}
  padding:3px 10px;font-size:12px;flex:none}
 .empty{color:var(--muted);text-align:center;padding:30px}
 .err{color:var(--danger);font-size:12px;margin-top:6px}
+.jbtns{display:flex;gap:6px;align-items:center}
+.editor{position:fixed;inset:0;background:rgba(0,0,0,.6);display:flex;align-items:center;
+ justify-content:center;z-index:50;padding:20px}
+.editor[hidden]{display:none}
+.ed-box{background:var(--surface);border:1px solid var(--line);border-radius:14px;
+ width:min(680px,100%);max-height:86vh;display:flex;flex-direction:column;overflow:hidden}
+.ed-head{display:flex;align-items:center;gap:10px;padding:14px 16px;border-bottom:1px solid var(--line)}
+.ed-head select{background:var(--bg);border:1px solid var(--line);border-radius:8px;color:var(--text);padding:5px 8px}
+.ed-head .sp{margin-inline-start:auto}
+.ed-body{overflow:auto;padding:6px 16px}
+.cue{display:flex;gap:10px;padding:8px 0;border-bottom:1px solid var(--line)}
+.cue .t{color:var(--muted);font-size:11px;direction:ltr;flex:none;width:118px;
+ font-variant-numeric:tabular-nums;padding-top:7px}
+.cue textarea{flex:1;background:var(--bg);border:1px solid var(--line);border-radius:8px;
+ color:var(--text);font:inherit;font-size:14px;padding:6px 8px;resize:vertical;min-height:38px;direction:rtl}
+.ed-foot{display:flex;gap:10px;padding:14px 16px;border-top:1px solid var(--line)}
+.ed-foot button{border-radius:9px;padding:8px 16px;font-size:13px;font-weight:600;cursor:pointer;
+ border:1px solid var(--line);background:var(--bg);color:var(--text)}
+.ed-foot .primary{background:var(--accent);color:var(--ink);border:none}
+.ed-foot .sp{margin-inline-start:auto}
 :focus-visible{outline:2px solid var(--accent2);outline-offset:2px}
 /* High-contrast: follows the OS "increase contrast" setting (no toggle, no JS). */
 @media (prefers-contrast:more){
@@ -151,6 +171,19 @@ def render_index(token: str, ensure_arabic: bool = False) -> str:
   </details>
   <div id="jobs"><div class="empty">لا تنزيلات بعد · No downloads yet</div></div>
 </div>
+<div class="editor" id="editor" hidden>
+  <div class="ed-box">
+    <div class="ed-head"><b>تحرير الترجمة · Edit subtitles</b>
+      <select id="edsel"></select>
+      <button class="x sp" id="edclose">إغلاق · Close</button></div>
+    <div class="ed-body" id="edbody"></div>
+    <div class="ed-foot">
+      <button class="primary" id="edsave">حفظ · Save</button>
+      <button id="edburn">حفظ وحرق · Save &amp; burn</button>
+      <span class="sp"></span>
+    </div>
+  </div>
+</div>
 <script src="/app.js"></script></body></html>"""
 
 
@@ -187,17 +220,22 @@ function render(jobs){
     const m = active ? meta(j) : '';
     const files = (j.state==='completed' && (j.files||[]).length)
       ? `<div class="files">${j.files.map(f=>`<span>${esc(base(f))}</span>`).join('')}</div>` : '';
+    const done = j.state==='completed';
+    const btns = j.burning ? '<span class="meta">جارٍ الحرق… · Burning…</span>'
+      : done ? `<button class="x" data-ed="${esc(j.id)}">✎ الترجمة · Subtitles</button>` : '';
     return `<div class="job">
       <div class="jtop"><span class="u">${esc(j.url)}</span>
         <span class="state ${esc(j.state)}">${st}</span>
-        ${active?`<button class="x" data-id="${esc(j.id)}">إلغاء</button>`:''}</div>
+        <span class="jbtns">${btns}
+        ${active?`<button class="x" data-id="${esc(j.id)}">إلغاء</button>`:''}</span></div>
       <div class="pbar"><i class="${pct>=100?'done':''}" style="width:${pct}%"></i></div>
       ${m?`<div class="meta">${m}</div>`:''}
       ${files}
       ${j.error?`<div class="err">${esc(j.error)}</div>`:''}
     </div>`;
   }).join('');
-  box.querySelectorAll('.x').forEach(b=> b.onclick=()=> jpost('/api/jobs/'+b.dataset.id+'/cancel'));
+  box.querySelectorAll('[data-id]').forEach(b=> b.onclick=()=> jpost('/api/jobs/'+b.dataset.id+'/cancel'));
+  box.querySelectorAll('[data-ed]').forEach(b=> b.onclick=()=> openEditor(b.dataset.ed));
 }
 
 async function tick(){ try{ const d = await jget('/api/jobs'); render(d.jobs||[]); }catch(e){} }
@@ -251,4 +289,45 @@ $('url').addEventListener('keydown', e=>{ if(e.key==='Enter') $('go').click(); }
 const es = new EventSource('/api/events?token=' + encodeURIComponent(TOKEN));
 es.onmessage = (e)=>{ try{ render(JSON.parse(e.data).jobs||[]); }catch(_){} };
 tick();   // instant first paint while the stream connects
+
+// ---- subtitle editor: review/fix cues, then save or save+burn ----
+let edJob=null, edName=null, edCues=[];
+function fmtMs(ms){ ms=Math.max(0,ms|0); const s=Math.floor(ms/1000), m=Math.floor(s/60);
+  return (m<10?'0':'')+m+':'+((s%60)<10?'0':'')+(s%60)+'.'+('00'+(ms%1000)).slice(-3); }
+function langOf(name){ const m=(name||'').match(/\.([a-z]{2,3})\.srt$/i); return m?m[1].toLowerCase():'ar'; }
+
+async function openEditor(id){
+  const d = await jget('/api/jobs/'+id+'/subs');
+  const subs = d.subs||[];
+  if(!subs.length){ alert('لا ترجمات لهذا التنزيل · No subtitles for this download'); return; }
+  edJob = id;
+  $('edsel').innerHTML = subs.map(s=>`<option value="${esc(s.name)}">${esc(s.name)}</option>`).join('');
+  await loadSub(subs[0].name);
+  $('editor').hidden = false;
+}
+async function loadSub(name){
+  edName = name; $('edsel').value = name;
+  const d = await jget('/api/jobs/'+edJob+'/subs/'+encodeURIComponent(name));
+  edCues = d.cues||[];
+  $('edbody').innerHTML = edCues.map((c,i)=>
+    `<div class="cue"><span class="t">${fmtMs(c.start)} → ${fmtMs(c.end)}</span>`+
+    `<textarea data-i="${i}">${esc(c.text)}</textarea></div>`).join('')
+    || '<div class="empty">ترجمة فارغة · empty</div>';
+}
+function collectCues(){
+  $('edbody').querySelectorAll('textarea').forEach(t=>{ edCues[+t.dataset.i].text = t.value; });
+  return edCues;
+}
+async function saveSub(){
+  await fetch('/api/jobs/'+edJob+'/subs/'+encodeURIComponent(edName),
+    {method:'PUT', headers:H, body:JSON.stringify({cues: collectCues()})});
+}
+$('edsel').onchange = ()=> loadSub($('edsel').value);
+$('edclose').onclick = ()=>{ $('editor').hidden = true; };
+$('edsave').onclick = async ()=>{ await saveSub(); $('editor').hidden = true; tick(); };
+$('edburn').onclick = async ()=>{
+  await saveSub();
+  await jpost('/api/jobs/'+edJob+'/burn', {burn_lang: langOf(edName)});
+  $('editor').hidden = true; tick();
+};
 """
