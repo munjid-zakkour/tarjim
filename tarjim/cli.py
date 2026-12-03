@@ -12,6 +12,7 @@ from pathlib import Path
 import typer
 
 from . import __version__
+from .core.job import JobState
 from .core.orchestrator import Orchestrator
 from .core.subscriptions import SubscriptionManager
 from .engines.base import ProgressEvent
@@ -103,9 +104,20 @@ def get(
 
 
 @app.command("list")
-def list_jobs(json_out: bool = typer.Option(False, "--json")):
-    """List jobs (most recent first)."""
-    jobs = _store().list()
+def list_jobs(
+    search: str = typer.Option("", "-s", "--search", help="Filter by substring in the URL or a file path"),
+    state: str = typer.Option("", "--state", help="Filter by state, e.g. completed, failed, downloading"),
+    json_out: bool = typer.Option(False, "--json"),
+):
+    """List jobs (most recent first), optionally filtered by state and/or text."""
+    if state and state not in {s.value for s in JobState}:
+        typer.secho(f"✗ unknown state '{state}' "
+                    f"(one of: {', '.join(s.value for s in JobState)})", fg="red", err=True)
+        raise typer.Exit(2)
+    jobs = _store().list(states=[state] if state else None)
+    if search:
+        q = search.lower()
+        jobs = [j for j in jobs if q in j.url.lower() or any(q in f.lower() for f in j.files)]
     if json_out:
         typer.echo(json.dumps([j.to_dict() for j in jobs], ensure_ascii=False))
         return

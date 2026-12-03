@@ -28,6 +28,7 @@ tarjim get "<URL>" --json          # machine-readable output
 tarjim bilingual ar.srt en.srt -o dual.srt   # merge two subs into one dual-language .srt
 
 tarjim list                        # all jobs, newest first
+tarjim list -s youtube --state completed   # filter by text (URL/file) and/or state
 tarjim resume                      # resume jobs interrupted by a crash/restart
 tarjim rm <id>                     # remove a job from history
 tarjim rm <id> --files             # …and delete its files (inside the job folder only)
