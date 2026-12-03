@@ -1,0 +1,68 @@
+"""Web subtitle editor: list/read/save cues, path guard, burn existing."""
+from __future__ import annotations
+
+import os
+import sys
+import types
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+import pytest  # noqa: E402
+
+SRT = "1\n00:00:01,000 --> 00:00:02,000\nمرحبا\n"
+
+
+def _setup(tmp_path):
+    pytest.importorskip("fastapi")
+    from fastapi.testclient import TestClient
+
+    import tarjim.api.server as server
+    from tarjim.core.job import Job, JobState
+    from tarjim.store import Store
+
+    video = tmp_path / "clip.mp4"
+    video.write_bytes(b"\x00")
+    (tmp_path / "clip.ar.srt").write_text(SRT, encoding="utf-8")
+    db = tmp_path / "t.db"
+    with Store(db) as st:
+        job = Job(url="https://x.com/v", out_dir=str(tmp_path),
+                  files=[str(video), str(tmp_path / "clip.ar.srt")])
+        job.state = JobState.COMPLETED
+        st.save(job)
+    c = TestClient(server.create_app(out_dir=str(tmp_path), token="t", db_path=db),
+                   base_url="http://127.0.0.1:8770")
+    return c, job.id, tmp_path / "clip.ar.srt", server
+
+
+H = {"X-Tarjim-Token": "t"}
+
+
+def test_list_read_and_save_cues(tmp_path):
+    c, jid, srt, _ = _setup(tmp_path)
+    assert c.get(f"/api/jobs/{jid}/subs", headers=H).json()["subs"] == \
+        [{"name": "clip.ar.srt", "lang": "ar"}]
+    cues = c.get(f"/api/jobs/{jid}/subs/clip.ar.srt", headers=H).json()["cues"]
+    assert cues[0]["text"] == "مرحبا"
+    cues[0]["text"] = "مرحباً بك"
+    r = c.put(f"/api/jobs/{jid}/subs/clip.ar.srt", json={"cues": cues}, headers=H)
+    assert r.json() == {"ok": True, "count": 1}
+    assert "مرحباً بك" in srt.read_text(encoding="utf-8")
+
+
+def test_unknown_subtitle_is_rejected(tmp_path):
+    c, jid, _, _ = _setup(tmp_path)
+    assert c.get(f"/api/jobs/{jid}/subs/evil.srt", headers=H).status_code == 404
+
+
+def test_burn_existing_uses_the_chosen_language(tmp_path, monkeypatch):
+    c, jid, _, server = _setup(tmp_path)
+    (tmp_path / "clip.burned.mp4").write_bytes(b"\x00")
+    called: dict = {}
+    monkeypatch.setattr(server.Orchestrator, "_burn",
+                        lambda self, files, opts: called.update(opts=opts)
+                        or str(tmp_path / "clip.burned.mp4"))
+    monkeypatch.setattr(server.threading, "Thread",             # run the burn inline
+                        lambda target, daemon: types.SimpleNamespace(start=target))
+    r = c.post(f"/api/jobs/{jid}/burn", json={"burn_lang": "ar"}, headers=H)
+    assert r.json()["burning"] is True
+    assert called["opts"]["burn"] is True and called["opts"]["burn_lang"] == "ar"

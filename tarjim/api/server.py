@@ -9,18 +9,32 @@ Security (audit M1):
 from __future__ import annotations
 
 import asyncio
+import glob
 import json
 import secrets
 import threading
+from pathlib import Path
 from urllib.parse import urlsplit
 
 from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse, StreamingResponse
 
+from ..core import subs as _subs
 from ..core.burn import ass_colour
-from ..core.orchestrator import _TRUE, Orchestrator
+from ..core.orchestrator import _TRUE, Orchestrator, _find_video, _sub_lang_of
+from ..security import OutsideRoot, resolve_within_root
 from ..store import Store, default_db_path
 from .page import APP_JS, FAVICON_SVG, render_index
+
+
+def _list_srts(job) -> dict[str, Path]:
+    """The completed job's .srt sidecars, by filename (next to the video)."""
+    video = _find_video(job.files)
+    if video:
+        return {s.name: s for s in sorted(video.parent.glob(glob.escape(video.stem) + "*.srt"))
+                if s.exists()}
+    return {Path(f).name: Path(f) for f in job.files
+            if f.endswith(".srt") and Path(f).exists()}
 
 
 def _style_from(data: dict) -> dict:
@@ -52,10 +66,19 @@ def _is_local(hostvalue: str) -> bool:
     return hn in _LOOPBACK
 
 
-def _events_payload(db_path) -> str:
-    """One Server-Sent-Events frame: the current job list."""
+def _job_dicts(db_path, burning=()) -> list[dict]:
     with Store(db_path) as st:
-        jobs = [j.to_dict() for j in st.list()]
+        out = []
+        for j in st.list():
+            d = j.to_dict()
+            d["burning"] = j.id in burning
+            out.append(d)
+    return out
+
+
+def _events_payload(db_path, burning=()) -> str:
+    """One Server-Sent-Events frame: the current job list."""
+    jobs = _job_dicts(db_path, burning)
     return "data: " + json.dumps({"jobs": jobs}, ensure_ascii=False) + "\n\n"
 
 
@@ -65,6 +88,7 @@ def create_app(out_dir: str = ".", token: str | None = None,
     db_path = db_path if db_path is not None else default_db_path()
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
     cancels: dict[str, threading.Event] = {}
+    burning: set[str] = set()   # job ids whose subtitles are being (re)burned
 
     def check_host_origin(request: Request) -> None:
         if not _is_local(request.headers.get("host", "")):
@@ -108,8 +132,7 @@ def create_app(out_dir: str = ".", token: str | None = None,
     @app.get("/api/jobs")
     def list_jobs(request: Request):
         require_auth(request)
-        with Store(db_path) as st:
-            return {"jobs": [j.to_dict() for j in st.list()]}
+        return {"jobs": _job_dicts(db_path, burning)}
 
     @app.get("/api/events")
     def events(request: Request):
@@ -117,7 +140,7 @@ def create_app(out_dir: str = ".", token: str | None = None,
 
         async def gen():
             while not await request.is_disconnected():
-                yield _events_payload(db_path)
+                yield _events_payload(db_path, burning)
                 await asyncio.sleep(1.0)
         return StreamingResponse(gen(), media_type="text/event-stream")
 
@@ -191,6 +214,82 @@ def create_app(out_dir: str = ".", token: str | None = None,
         if ev:
             ev.set()
         return {"ok": True}
+
+    def _srt_path(job_id: str, name: str) -> Path:
+        """Resolve a job's sidecar by name, guarded against traversal."""
+        with Store(db_path) as st:
+            job = st.get(job_id)
+        if not job:
+            raise HTTPException(404, "no such job")
+        srts = _list_srts(job)
+        if name not in srts:
+            raise HTTPException(404, "no such subtitle")
+        try:  # defense in depth: must sit inside the output roots
+            return resolve_within_root(srts[name], [out_dir, job.out_dir or out_dir])
+        except OutsideRoot as e:
+            raise HTTPException(403, "outside output folder") from e
+
+    @app.get("/api/jobs/{job_id}/subs")
+    def list_subs(job_id: str, request: Request):
+        require_auth(request)
+        with Store(db_path) as st:
+            job = st.get(job_id)
+        if not job:
+            raise HTTPException(404, "no such job")
+        return {"subs": [{"name": n, "lang": _sub_lang_of(p)} for n, p in _list_srts(job).items()]}
+
+    @app.get("/api/jobs/{job_id}/subs/{name}")
+    def read_subs(job_id: str, name: str, request: Request):
+        require_auth(request)
+        path = _srt_path(job_id, name)
+        cues = _subs.parse_srt(path.read_text(encoding="utf-8", errors="replace"))
+        return {"name": name, "cues": [{"start": c.start, "end": c.end, "text": c.text}
+                                       for c in cues]}
+
+    @app.put("/api/jobs/{job_id}/subs/{name}")
+    async def save_subs(job_id: str, name: str, request: Request):
+        require_auth(request)
+        path = _srt_path(job_id, name)
+        data = await request.json()
+        cues = [_subs.Cue(int(c["start"]), int(c["end"]), str(c.get("text", "")))
+                for c in (data or {}).get("cues", [])]
+        path.write_text(_subs.format_srt(cues), encoding="utf-8")
+        return {"ok": True, "count": len(cues)}
+
+    @app.post("/api/jobs/{job_id}/burn")
+    async def burn_existing(job_id: str, request: Request):
+        require_auth(request)
+        with Store(db_path) as st:
+            job = st.get(job_id)
+        if not job or not _find_video(job.files):
+            raise HTTPException(404, "no downloaded video to burn")
+        data = await request.json() or {}
+        opts: dict = {"burn": True}
+        if data.get("dual_burn"):
+            opts["dual_burn"] = "ar+en"
+        if data.get("burn_lang"):
+            opts["burn_lang"] = str(data["burn_lang"])
+        for k in ("ar_normalize", "ar_digits"):
+            if data.get(k):
+                opts[k] = True
+        style = _style_from(data)
+        if style:
+            opts["sub_style"] = style
+
+        def _work():
+            burning.add(job_id)
+            try:
+                with Store(db_path) as st2:
+                    j = st2.get(job_id)
+                    burned = Orchestrator(st2, out_dir)._burn(j.files, opts)
+                    if burned:
+                        j.files = [f for f in j.files if f != burned] + [burned]
+                        st2.save(j)
+            finally:
+                burning.discard(job_id)
+
+        threading.Thread(target=_work, daemon=True).start()
+        return {"ok": True, "burning": True}
 
     app.state.token = token
     app.state.port = port
