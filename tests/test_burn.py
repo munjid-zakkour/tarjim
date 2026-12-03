@@ -150,3 +150,9 @@ def test_max_height_builds_capped_format():
 def test_doctor_helpers_do_not_crash():
     assert isinstance(burn.has_libass(), bool)
     assert isinstance(burn.arabic_fonts_installed(), list)
+
+
+def test_style_line_uses_overrides():
+    st = {**burn.DEFAULT_STYLE, "font": "Scheherazade", "font_size": 44}
+    line = burn._style_line("Bottom", st, st["font_size"], 2, st["margin_v"])
+    assert line.startswith("Style: Bottom,Scheherazade,44,")   # font + size flow through
