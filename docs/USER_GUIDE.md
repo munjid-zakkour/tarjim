@@ -1,6 +1,6 @@
 # Tarjim — User Guide
 
-> Rebuild in progress. Commands below reflect the `tarjim` CLI as it stands; the TUI and some P1 features are on the way.
+> Commands below reflect the `tarjim` CLI, TUI, and Web UI as they stand.
 
 ## 1. Install & check
 
@@ -8,7 +8,7 @@ Requires Python ≥ 3.11 and `yt-dlp` + `ffmpeg` on your PATH.
 
 ```bash
 pip install -e ".[web]"      # from a checkout (pipx install tarjim once published)
-tarjim doctor                # verifies yt-dlp and ffmpeg
+tarjim doctor                # verifies yt-dlp + ffmpeg (aria2c/gallery-dl optional)
 ```
 
 ## 2. The CLI
@@ -20,6 +20,9 @@ tarjim get "<URL>" -f "bestvideo+bestaudio"   # format selection
 tarjim get "<URL>" --audio         # audio only
 tarjim get "<URL>" -c firefox      # use cookies from your browser (opt-in)
 tarjim get "<URL>" --proxy socks5://127.0.0.1:9050
+tarjim get "<URL>" --gallery       # image gallery (gallery-dl)
+tarjim get "magnet:?xt=urn:btih:…" # torrent/magnet (aria2c) — auto-routed
+tarjim get "https://site/x.torrent"  # .torrent file (aria2c)
 tarjim get "<URL>" --json          # machine-readable output
 
 tarjim list                        # all jobs, newest first
@@ -28,7 +31,7 @@ tarjim rm <id>                     # remove a job from history
 tarjim rm <id> --files             # …and delete its files (inside the job folder only)
 ```
 
-A direct media URL (e.g. a `.mp4`) uses the built-in HTTP downloader with **Range-based resume**; everything else goes through yt-dlp with `--continue`.
+Routing is automatic by URL: a direct media URL (e.g. a `.mp4`) uses the built-in HTTP downloader with **Range-based resume**; `magnet:`/`.torrent` go to the **torrent** engine (aria2c, no seeding after completion); `--gallery` forces **gallery-dl**; everything else goes through yt-dlp with `--continue`. Override with `--engine`. `aria2c` and `gallery-dl` are optional external dependencies.
 
 ## 3. The Web UI
 
