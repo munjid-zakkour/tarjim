@@ -82,6 +82,17 @@ def test_validate_clip_forms():
             validate_clip(bad)
 
 
+def test_po_token():
+    a = _argv({"po_token": "web.gvs+ABC"})
+    assert a[a.index("--extractor-args") + 1] == "youtube:po_token=web.gvs+ABC"
+
+
+def test_extractor_args_passthrough():
+    a = _argv({"extractor_args": ["youtubepot-bgutilhttp:base_url=http://127.0.0.1:4416"]})
+    assert "youtubepot-bgutilhttp:base_url=http://127.0.0.1:4416" in a
+    assert "--extractor-args" not in _argv({})
+
+
 def _run():
     fns = [v for k, v in sorted(globals().items()) if k.startswith("test_") and callable(v)]
     bad = 0

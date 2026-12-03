@@ -33,6 +33,8 @@ def get(
     audio: bool = typer.Option(False, "--audio", help="Audio only"),
     cookies: str | None = typer.Option(None, "-c", "--cookies", help="Browser name for cookies"),
     proxy: str | None = typer.Option(None, "--proxy"),
+    po_token: str | None = typer.Option(None, "--po-token", help="YouTube PO token (anti-bot)"),
+    extractor_args: list[str] | None = typer.Option(None, "--extractor-args", help="Raw yt-dlp --extractor-args (repeatable)"),
     subs: bool = typer.Option(False, "--subs", help="Download subtitles"),
     sub_langs: str | None = typer.Option(None, "--sub-langs", help="e.g. ar,en or all"),
     embed_subs: bool = typer.Option(False, "--embed-subs", help="Burn/embed subtitles"),
@@ -61,6 +63,7 @@ def get(
     orch = Orchestrator(store, out)
     raw = dict(
         name=name, format_sel=fmt, audio_only=audio, cookies=cookies, proxy=proxy,
+        po_token=po_token, extractor_args=(extractor_args or None),
         subtitles=subs, sub_langs=sub_langs, embed_subs=embed_subs, auto_subs=auto_subs,
         sponsorblock_mark=(True if sponsorblock else None),
         sponsorblock_remove=(True if sponsorblock_remove else None),

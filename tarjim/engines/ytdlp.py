@@ -53,6 +53,12 @@ class YtDlpEngine:
         if opts.get("audio_only"):
             flags += ["-x", "--audio-format", str(opts.get("audio_format", "mp3"))]
 
+        # Anti-bot: PO token + raw extractor-args (e.g. the bgutil-pot provider).
+        if opts.get("po_token"):
+            flags += ["--extractor-args", f"youtube:po_token={opts['po_token']}"]
+        for ea in opts.get("extractor_args") or []:
+            flags += ["--extractor-args", str(ea)]
+
         # Subtitles (Tarjim heritage).
         if opts.get("subtitles") or opts.get("embed_subs") or opts.get("sub_langs"):
             flags += ["--sub-langs", str(opts.get("sub_langs") or "all")]
