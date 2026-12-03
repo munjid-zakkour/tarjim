@@ -31,3 +31,7 @@ out/
 
 # Keep brand/design raster assets (override the *.png ignore above)
 !docs/design/**/*.png
+
+# Local minisign signing key — NEVER commit
+minisign.key
+*.key
