@@ -156,3 +156,55 @@ def test_style_line_uses_overrides():
     st = {**burn.DEFAULT_STYLE, "font": "Scheherazade", "font_size": 44}
     line = burn._style_line("Bottom", st, st["font_size"], 2, st["margin_v"])
     assert line.startswith("Style: Bottom,Scheherazade,44,")   # font + size flow through
+
+
+def _orch_with_video(tmp_path, monkeypatch, files):
+    from tarjim.core.orchestrator import Orchestrator
+    from tarjim.engines.base import EngineResult
+    from tarjim.store import Store
+
+    class Eng:
+        name = "fake"
+        def download(self, url, out_dir, opts, on_progress=None, cancel=None):
+            return EngineResult(ok=True, files=files)
+
+    st = Store(":memory:")
+    return Orchestrator(st, out_dir=str(tmp_path), ytdlp=Eng(), http=Eng())
+
+
+def test_burn_whisper_fallback_when_no_subs(tmp_path, monkeypatch):
+    import tarjim.core.transcribe as tr
+
+    video = tmp_path / "clip [z9].mp4"
+    video.write_bytes(b"\0")          # video only, no .srt sidecar
+    burned = {}
+
+    def fake_transcribe(media, out_dir=None, lang=None, model=None, **kw):
+        srt = tmp_path / "clip [z9].ar.srt"
+        srt.write_text(_SRT, encoding="utf-8")
+        return {"ok": True, "subtitles": [str(srt)]}
+
+    monkeypatch.setattr(tr, "run_transcribe", fake_transcribe)
+    monkeypatch.setattr(burn, "burn_subtitles",
+                        lambda v, p, out, **kw: (burned.update(src=Path(p).name)
+                                                 or Path(out).write_bytes(b"\0") or True))
+    orch = _orch_with_video(tmp_path, monkeypatch, [str(video)])
+    job = orch.run(orch.add("https://x.com/v"), {"burn": True, "whisper": True})
+    assert burned["src"].endswith(".ar.srt")
+    assert any(f.endswith(".burned.mp4") for f in job.files)
+
+
+def test_burn_whisper_missing_is_graceful(tmp_path, monkeypatch):
+    import tarjim.core.transcribe as tr
+
+    video = tmp_path / "clip [z9].mp4"
+    video.write_bytes(b"\0")
+
+    def boom(*a, **k):
+        raise RuntimeError("whisperx is not installed")
+
+    monkeypatch.setattr(tr, "run_transcribe", boom)
+    orch = _orch_with_video(tmp_path, monkeypatch, [str(video)])
+    job = orch.run(orch.add("https://x.com/v"), {"burn": True, "whisper": True})
+    assert not any(f.endswith(".burned.mp4") for f in job.files)   # no burn, no crash
+    assert job.state.value == "completed"                          # download still succeeded

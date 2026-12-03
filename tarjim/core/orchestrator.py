@@ -119,6 +119,16 @@ class Orchestrator:
         by_lang = {}
         for s in srts:
             by_lang.setdefault(_sub_lang_of(s), s)
+        if not by_lang and opts.get("whisper"):
+            wlang = opts.get("whisper_lang") or "ar"
+            try:
+                from .transcribe import run_transcribe
+                res = run_transcribe(str(video), out_dir=str(video.parent), lang=wlang,
+                                     model=opts.get("whisper_model") or "base")
+                if res.get("ok") and res.get("subtitles"):
+                    by_lang[wlang] = Path(res["subtitles"][0])
+            except (RuntimeError, OSError):
+                pass  # whisperx missing / failed -> just skip burning
         if not by_lang:
             return None
 
