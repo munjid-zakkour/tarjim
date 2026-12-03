@@ -76,10 +76,18 @@ class Store:
         self.path = Path(db_path) if db_path is not None else default_db_path()
         if str(self.path) != ":memory:":
             self.path.parent.mkdir(parents=True, exist_ok=True)
-        self.conn = sqlite3.connect(str(self.path))
+        self.conn = sqlite3.connect(str(self.path), timeout=30)
         self.conn.row_factory = sqlite3.Row
-        self.conn.execute("PRAGMA journal_mode=WAL;")
-        self.conn.execute("PRAGMA foreign_keys=ON;")
+        self.conn.execute("PRAGMA busy_timeout=30000")  # wait, don't fail, on concurrent writes
+        # WAL is a persistent db property; switching it on every open contends
+        # under concurrency, so only switch when it isn't already WAL.
+        if str(self.path) != ":memory:" and \
+                self.conn.execute("PRAGMA journal_mode").fetchone()[0].lower() != "wal":
+            try:
+                self.conn.execute("PRAGMA journal_mode=WAL")
+            except sqlite3.OperationalError:
+                pass  # another connection set it at the same time
+        self.conn.execute("PRAGMA foreign_keys=ON")
         self.conn.executescript(_SCHEMA)
         self.conn.commit()
 

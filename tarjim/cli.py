@@ -15,7 +15,7 @@ from . import __version__
 from .core.orchestrator import Orchestrator
 from .core.subscriptions import SubscriptionManager
 from .engines.base import ProgressEvent
-from .store import Store
+from .store import Store, default_db_path
 
 app = typer.Typer(add_completion=False, help="Tarjim — video + subtitles → MP4 (Arabic-first).")
 
@@ -199,21 +199,14 @@ def web(
 def batch(
     file: str = typer.Argument(..., help="A text file of URLs, one per line (# comments ok)"),
     out: str = typer.Option(".", "-o", "--out"),
+    jobs: int = typer.Option(3, "-j", "--jobs", help="Concurrent downloads"),
     json_out: bool = typer.Option(False, "--json"),
 ):
-    """Download every URL listed in a file."""
-    store = _store()
-    orch = Orchestrator(store, out)
+    """Download every URL listed in a file, up to `--jobs` at a time."""
+    from .core.batch import download_many
     urls = [ln.strip() for ln in Path(file).read_text(encoding="utf-8").splitlines()
             if ln.strip() and not ln.strip().startswith("#")]
-    results = []
-    for u in urls:
-        try:
-            job = orch.add(u)
-            orch.run(job, {})
-            results.append(store.get(job.id).to_dict())
-        except Exception as e:  # noqa: BLE001
-            results.append({"url": u, "error": str(e)})
+    results = download_many(default_db_path(), out, urls, max_workers=jobs)
     if json_out:
         typer.echo(json.dumps(results, ensure_ascii=False))
     else:
