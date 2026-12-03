@@ -88,8 +88,8 @@ def test_po_token():
 
 
 def test_extractor_args_passthrough():
-    a = _argv({"extractor_args": ["youtubepot-bgutilhttp:base_url=http://127.0.0.1:4416"]})
-    assert "youtubepot-bgutilhttp:base_url=http://127.0.0.1:4416" in a
+    a = _argv({"extractor_args": "youtubepot-bgutilhttp:base_url=http://127.0.0.1:4416"})
+    assert a[a.index("--extractor-args") + 1] == "youtubepot-bgutilhttp:base_url=http://127.0.0.1:4416"
     assert "--extractor-args" not in _argv({})
 
 

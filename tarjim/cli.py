@@ -34,7 +34,7 @@ def get(
     cookies: str | None = typer.Option(None, "-c", "--cookies", help="Browser name for cookies"),
     proxy: str | None = typer.Option(None, "--proxy"),
     po_token: str | None = typer.Option(None, "--po-token", help="YouTube PO token (anti-bot)"),
-    extractor_args: list[str] | None = typer.Option(None, "--extractor-args", help="Raw yt-dlp --extractor-args (repeatable)"),
+    extractor_args: str | None = typer.Option(None, "--extractor-args", help="Raw yt-dlp --extractor-args (e.g. bgutil-pot provider)"),
     subs: bool = typer.Option(False, "--subs", help="Download subtitles"),
     sub_langs: str | None = typer.Option(None, "--sub-langs", help="e.g. ar,en or all"),
     embed_subs: bool = typer.Option(False, "--embed-subs", help="Burn/embed subtitles"),

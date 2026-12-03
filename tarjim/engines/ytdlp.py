@@ -56,8 +56,8 @@ class YtDlpEngine:
         # Anti-bot: PO token + raw extractor-args (e.g. the bgutil-pot provider).
         if opts.get("po_token"):
             flags += ["--extractor-args", f"youtube:po_token={opts['po_token']}"]
-        for ea in opts.get("extractor_args") or []:
-            flags += ["--extractor-args", str(ea)]
+        if opts.get("extractor_args"):
+            flags += ["--extractor-args", str(opts["extractor_args"])]
 
         # Subtitles (Tarjim heritage).
         if opts.get("subtitles") or opts.get("embed_subs") or opts.get("sub_langs"):
