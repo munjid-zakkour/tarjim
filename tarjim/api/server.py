@@ -148,10 +148,12 @@ def create_app(out_dir: str = ".", token: str | None = None,
                 opts["max_height"] = int(data["max_height"])
             except (TypeError, ValueError):
                 pass
-        if data.get("dual_burn"):            # checkbox -> burn Arabic (bottom) + English (top)
+        if data.get("dual_burn"):            # selector "both" -> Arabic (bottom) + English (top)
             opts["dual_burn"] = "ar+en"
         if data.get("burn") or data.get("dual_burn"):
             opts["burn"] = True
+        if data.get("burn_lang"):            # selector "ar"/"en" -> which single language to burn
+            opts["burn_lang"] = str(data["burn_lang"])
         for k in ("ar_normalize", "ar_digits"):
             if data.get(k):
                 opts[k] = True
