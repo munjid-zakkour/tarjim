@@ -297,13 +297,17 @@ def ass_filter_expr(ass_path) -> str:
     return expr
 
 
-def compute_bitrate_k(video, max_size_mb: float, audio_k: int = 160) -> int | None:
-    """Video bitrate (kbps) that keeps the burned file at/under ``max_size_mb``."""
+_AUDIO_K = 192   # the burn's AAC bitrate
+
+
+def compute_bitrate_k(video, max_size_mb: float, audio_k: int = _AUDIO_K) -> int | None:
+    """Video bitrate (kbps) that keeps the burned file at/under ``max_size_mb``, in
+    decimal MB (10^6 bytes: under the limit whichever MB a service means)."""
     dur = ffprobe_duration(video)
     if not dur:
         return None
-    total_k = max_size_mb * 8192 / dur
-    return max(int(total_k - audio_k - 32), 250)  # 32k container overhead margin
+    total_k = max_size_mb * 8000 / dur * 0.97      # 3% for container overhead / rate wobble
+    return max(int(total_k - audio_k), 250)
 
 
 # veryfast vs medium at the same CRF on 1080p: ~1.9x faster, SSIM within 0.001, file
@@ -315,15 +319,13 @@ def _encoder_args(crf: int, hwaccel: str | None, bitrate_k: int | None,
                   video=None) -> list[str]:
     """``hwaccel``: an _HWENC name, 'auto', or 'cpu' (x264). Unset -> VideoToolbox on
     macOS (13.5 s vs 23.7 s per 1080p minute, same SSIM, ~40% bigger), x264 elsewhere."""
+    if bitrate_k:   # a size target: x264 (VideoToolbox ignores low bitrates: 50 MB for 10)
+        return ["-c:v", "libx264", "-preset", _X264_PRESET, "-b:v", f"{bitrate_k}k",
+                "-maxrate", f"{int(bitrate_k * 1.4)}k", "-bufsize", f"{bitrate_k * 2}k"]
     choice = str(hwaccel or "").lower() or ("auto" if sys.platform == "darwin" else "")
     if choice == "auto":
         choice = detect_hwaccel()
     hw = _HWENC.get(choice, "")
-    if bitrate_k:
-        if hw:
-            return ["-c:v", hw, "-b:v", f"{bitrate_k}k"]
-        return ["-c:v", "libx264", "-preset", _X264_PRESET, "-b:v", f"{bitrate_k}k",
-                "-maxrate", f"{int(bitrate_k * 1.4)}k", "-bufsize", f"{bitrate_k * 2}k"]
     if hw:
         return ["-c:v", hw, "-b:v", f"{hw_bitrate_k(video) if video else 8000}k"]
     return ["-c:v", "libx264", "-preset", _X264_PRESET, "-crf", str(crf)]
@@ -349,11 +351,19 @@ def burn(video, ass_file, out_path, *, crf: int = 18, hwaccel: str | None = None
                 return False          # never started: an earlier burned file stays
     ok = False
     try:
-        code = _ffmpeg("-i", str(video), "-vf", ass_filter_expr(ass_file), *enc,
-                       "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "192k",
-                       "-movflags", "+faststart", str(out_path),
-                       on_progress=on_progress, duration=duration, cancel=cancel)
-        ok = code == 0 and Path(out_path).exists()
+        for _attempt in range(2):
+            code = _ffmpeg("-i", str(video), "-vf", ass_filter_expr(ass_file), *enc,
+                           "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", f"{_AUDIO_K}k",
+                           "-movflags", "+faststart", str(out_path),
+                           on_progress=on_progress, duration=duration, cancel=cancel)
+            ok = code == 0 and Path(out_path).exists()
+            limit = max_size_mb * 1e6 if max_size_mb else 0
+            if _attempt or not (ok and bitrate and limit and Path(out_path).stat().st_size > limit):
+                break
+            # one-pass x264 can still overshoot: redo once, scaled down by the miss
+            bitrate = max(int(bitrate * limit / Path(out_path).stat().st_size * 0.95), 200)
+            enc = _encoder_args(crf, hwaccel, bitrate, video)
+            ok = False
     finally:
         _ENCODE_SLOT.release()
         if not ok:                    # canceled / failed / Ctrl+C: no half-written video

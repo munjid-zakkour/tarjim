@@ -53,9 +53,29 @@ def test_encoder_args_crf_hw_and_bitrate(monkeypatch):
     assert burn._encoder_args(18, None, None)[1] == "libx264"
 
 
+
+def test_size_target_reencodes_once_when_over(tmp_path, monkeypatch):
+    """One-pass x264 can overshoot: the burn is redone once at a bitrate scaled by the miss;
+    a second miss keeps the file (oversized beats nothing)."""
+    monkeypatch.setattr(burn, "ffprobe_duration", lambda _v: 1.0)
+    for sizes, calls in (([12_000, 9_000], 2), ([12_000, 11_000], 2), ([9_000], 1)):
+        rates, left = [], list(sizes)
+
+        def fake_ffmpeg(*args, rates=rates, left=left, **kw):
+            rates.append(int(args[args.index("-b:v") + 1].rstrip("k")))
+            Path(args[-1]).write_bytes(b"\0" * left.pop(0))
+            return 0
+        monkeypatch.setattr(burn, "_ffmpeg", fake_ffmpeg)
+        out = tmp_path / "o.mp4"
+        assert burn.burn("v.mp4", "s.ass", out, max_size_mb=0.01)       # 10,000 bytes
+        assert len(rates) == calls and out.exists() and rates == sorted(rates, reverse=True)
+
 def test_compute_bitrate_k(monkeypatch):
     monkeypatch.setattr(burn, "ffprobe_duration", lambda _v: 600.0)
-    assert burn.compute_bitrate_k("x", 64) == pytest.approx(64 * 8192 / 600 - 160 - 32, abs=1)
+    # decimal MB, 3% margin, the burn's 192k audio
+    assert burn.compute_bitrate_k("x", 64) == pytest.approx(64 * 8000 / 600 * 0.97 - 192, abs=1)
+    monkeypatch.setattr(burn.sys, "platform", "darwin")
+    assert burn._encoder_args(18, "auto", 600)[1] == "libx264"   # a size target -> x264
     monkeypatch.setattr(burn, "ffprobe_duration", lambda _v: 3600.0)
     assert burn.compute_bitrate_k("x", 1) == 250     # tiny target over a long clip clamps to 250k
     monkeypatch.setattr(burn, "ffprobe_duration", lambda _v: None)
