@@ -108,7 +108,7 @@ tarjim doctor                            # check yt-dlp / ffmpeg
 
 ### Coming from vidsub
 
-Every vidsub command and flag works in Tarjim (`tarjim URL` is short for `tarjim get URL`):
+Every vidsub command and flag works in Tarjim (`tarjim URL` is short for `tarjim get URL`) — and `vidsub_web`'s controls are in `tarjim web`: job type (video / playlist / batch / course JSON), numbering, preset, Whisper fallback, merged dual tracks, CRF, max size, clip, subtitle offset, SponsorBlock, clean subtitles, hardware encode, skip-downloaded archive, file name, font, outline colour, shadow, top-line size and a server-rendered style card (the real libass burn). Web course manifests accept only video and `http(s)` subtitle URLs; per-lecture options and output folders stay CLI-only:
 
 | vidsub | Tarjim |
 |---|---|

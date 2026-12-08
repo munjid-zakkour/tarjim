@@ -25,7 +25,7 @@ from ..core.burn import ass_colour
 from ..core.job import JobState
 from ..core.orchestrator import _TRUE, Orchestrator, _find_video, _sub_lang_of
 from ..core.subscriptions import ytdlp_probe
-from ..security import OutsideRoot, resolve_within_root
+from ..security import OutsideRoot, resolve_within_root, validate_clip
 from ..store import Store, default_db_path
 from .page import APP_JS, FAVICON_SVG, render_index
 
@@ -70,9 +70,54 @@ def _place_tracks(tracks: list, opts: dict) -> None:
             opts["burn_lang"] = burn[0]
 
 
+_DUAL = re.compile(r"[a-z]{2,3}\+[a-z]{2,3}(,[a-z]{2,3}\+[a-z]{2,3}){0,4}")
+_CODE = re.compile(r"[a-z]{2,3}")
+_HTTP = re.compile(r"https?://\S+", re.I)
+
+
+def _num(data: dict, key: str, cast, lo, hi):
+    """data[key] as a number clamped to [lo, hi]; None when missing/invalid."""
+    if data.get(key) in (None, ""):
+        return None
+    try:
+        return min(max(cast(data[key]), lo), hi)
+    except (TypeError, ValueError, OverflowError):
+        return None
+
+
+def _vidsub_opts(data: dict, opts: dict) -> None:
+    """vidsub-web parity controls (all optional, all validated/clamped)."""
+    if data.get("whisper"):                       # mode auto: none -> Whisper, then burn
+        opts.update(whisper=True, burn=True)
+    dual = str(data.get("dual") or "").lower().replace(" ", "")
+    if dual and _DUAL.fullmatch(dual):            # merged bilingual tracks, e.g. ar+en
+        opts.update(dual=dual, subtitles=True)
+    for key, cast, lo, hi in (("crf", int, 0, 51), ("max_size", float, 1, 100_000),
+                              ("sub_offset", float, -3600, 3600)):
+        v = _num(data, key, cast, lo, hi)
+        if v is not None:
+            opts[key] = v
+    if data.get("clip"):
+        try:
+            opts["clip"] = validate_clip(data["clip"])
+        except Exception:  # noqa: BLE001 (bad range -> ignored, like other bad values)
+            pass
+    sb = data.get("sponsorblock")
+    if sb in ("mark", "remove"):
+        opts[f"sponsorblock_{sb}"] = True
+    if data.get("clean_subs"):
+        opts["clean_subs"] = True
+    if data.get("hw"):
+        opts["hwaccel"] = "auto"
+    if data.get("archive"):
+        from ..store import app_data_dir
+        opts["archive"] = str(app_data_dir() / "archive.txt")
+
+
 def _opts_from(data: dict) -> dict:
     """Engine options from a create/retry request body (page controls → opts)."""
-    opts: dict = {}
+    from ..core.presets import BUILTIN
+    opts: dict = dict(BUILTIN.get(str(data.get("preset") or ""), {}))   # page controls win
     if data.get("format"):
         opts["format_sel"] = data["format"]
     if data.get("audio"):
@@ -107,6 +152,7 @@ def _opts_from(data: dict) -> dict:
         opts["burn_lang"] = str(data["burn_lang"])
     if data.get("ar_normalize"):
         opts["ar_normalize"] = True
+    _vidsub_opts(data, opts)
     style = _style_from(data)
     if style:
         opts["sub_style"] = style
@@ -120,7 +166,43 @@ def _opts_from(data: dict) -> dict:
 
 _BROWSER = re.compile(r"(brave|chrome|chromium|edge|firefox|opera|safari|vivaldi|whale)"
                       r"(:[\w .-]{1,64})?", re.I)            # a profile NAME, never a path
-_STYLE_RANGE = {"font_size": (8, 200), "margin_v": (0, 1000), "outline": (0.0, 20.0)}
+_STYLE_RANGE = {"font_size": (8, 200), "margin_v": (0, 1000), "outline": (0.0, 20.0),
+                "shadow": (0.0, 10.0), "font_size_top": (8, 200)}
+
+
+_MAX_ITEMS = 500
+
+
+def _expand(kind: str, data: dict) -> list[tuple[str, dict]]:
+    """playlist / batch / course -> [(url, per-item opts)]. Course manifests from the
+    web give only video URLs + http(s) subtitle URLs: no options, no output folder, no
+    local paths (those stay CLI-only)."""
+    if kind == "playlist":
+        from ..core.subscriptions import ytdlp_list_entries
+        urls = [u for _, u in ytdlp_list_entries(str(data.get("url") or ""))]
+        if data.get("reverse"):
+            urls.reverse()
+        limit = _num(data, "limit", int, 1, _MAX_ITEMS)
+        return [(u, {}) for u in urls[:limit or _MAX_ITEMS]]
+    if kind == "batch":
+        lines = str(data.get("text") or "")[:200_000].splitlines()
+        urls = [x.strip() for x in lines if x.strip() and not x.strip().startswith("#")]
+        return [(u, {}) for u in list(dict.fromkeys(urls))[:_MAX_ITEMS]]
+    if kind == "course":
+        raw = json.loads(str(data.get("text") or "")[:1_000_000])
+        lectures = raw if isinstance(raw, list) else (raw.get("lectures") or raw.get("items") or [])
+        out = []
+        for lec in lectures[:_MAX_ITEMS] if isinstance(lectures, list) else []:
+            lec = {"video": lec} if isinstance(lec, str) else lec
+            if not isinstance(lec, dict):
+                continue
+            url = str(lec.get("video") or lec.get("url") or "")
+            subs = lec.get("subs") or lec.get("subtitles") or {}
+            sf = [f"{k}={v}" for k, v in (subs.items() if isinstance(subs, dict) else [])
+                  if _CODE.fullmatch(str(k)) and _HTTP.fullmatch(str(v))]
+            out.append((url, {"sub_file": sf, "burn": True} if sf else {}))
+        return out
+    raise ValueError(f"unknown job type: {kind}")
 
 
 def _style_from(data: dict) -> dict:
@@ -130,8 +212,11 @@ def _style_from(data: dict) -> dict:
         style["primary_colour"] = ass_colour(data["sub_color"])
     if data.get("sub_font"):
         style["font"] = str(data["sub_font"])
+    if data.get("sub_outline_color"):
+        style["outline_colour"] = ass_colour(data["sub_outline_color"])
     for src, dst, cast in (("sub_size", "font_size", int), ("sub_margin", "margin_v", int),
-                           ("sub_outline", "outline", float)):
+                           ("sub_outline", "outline", float), ("sub_shadow", "shadow", float),
+                           ("sub_size_top", "font_size_top", int)):
         if data.get(src) not in (None, ""):
             try:
                 lo, hi = _STYLE_RANGE[dst]
@@ -346,7 +431,12 @@ def create_app(out_dir: str = ".", token: str | None = None,
     async def create_job(request: Request):
         require_auth(request)
         data = await request.json()
-        url = (data or {}).get("url", "")
+        if not isinstance(data, dict):
+            raise HTTPException(400, "expected a JSON object")
+        kind = str(data.get("kind") or "single")
+        if kind != "single":
+            return JSONResponse(await _create_many(kind, data))
+        url = data.get("url", "")
         with Store(db_path) as st:
             orch = Orchestrator(st, out_dir)
             try:
@@ -355,6 +445,67 @@ def create_app(out_dir: str = ".", token: str | None = None,
                 raise HTTPException(400, str(e)) from e
         _enqueue(job, _opts_from(data))
         return JSONResponse(job.to_dict())
+
+    async def _create_many(kind: str, data: dict) -> dict:
+        """Queue every item of a playlist / batch / course with the shared options."""
+        from ..core.batch import number_prefix
+        try:   # playlist listing runs yt-dlp: keep it off the event loop
+            items = await asyncio.to_thread(_expand, kind, data)
+        except Exception as e:  # noqa: BLE001 (bad JSON / unsafe url / listing failed)
+            raise HTTPException(400, str(e)) from e
+        if not items:
+            raise HTTPException(400, "nothing to download")
+        base = _opts_from(data)
+        start = _num(data, "start_number", int, 0, 100_000)
+        made, errors = [], []
+        with Store(db_path) as st:
+            orch = Orchestrator(st, out_dir)
+            for i, (url, extra) in enumerate(items):
+                try:
+                    job = orch.add(url)
+                except Exception as e:  # noqa: BLE001 (one bad line must not sink the rest)
+                    errors.append({"url": str(url)[:200], "error": str(e)})
+                    continue
+                opts = {**base, **extra}
+                if data.get("number"):
+                    opts["name_prefix"] = number_prefix(i, 1 if start is None else start, len(items))
+                made.append((job, opts))
+        for job, opts in made:
+            _enqueue(job, opts)
+        return {"queued": len(made), "errors": errors}
+
+    @app.post("/api/stylecard")
+    async def stylecard(request: Request):
+        """Render the burn style on a sample frame (no download) -> PNG data URL."""
+        import base64
+        import tempfile
+
+        from ..core import burn as burn_mod
+        require_auth(request)
+        data = await request.json()
+        if not isinstance(data, dict):
+            raise HTTPException(400, "expected a JSON object")
+        style = _style_from(data) or None
+        ar = str(data.get("sample") or "")[:200] or None
+        en = str(data.get("sample_en") or "")[:200] or None
+
+        def render() -> bytes | None:
+            with tempfile.TemporaryDirectory(prefix="tarjim_card_") as td:
+                png = Path(td) / "card.png"
+                ok = burn_mod.render_style_card(png, style, ar_text=ar, en_text=en,
+                                                dual=bool(data.get("dual")))
+                return png.read_bytes() if ok else None
+        png = await asyncio.to_thread(render)
+        if not png:
+            raise HTTPException(500, "could not render (ffmpeg with libass needed — tarjim doctor)")
+        return {"png": "data:image/png;base64," + base64.b64encode(png).decode()}
+
+    @app.get("/api/fonts")
+    def fonts(request: Request):
+        from ..core import burn as burn_mod
+        require_auth(request)
+        names = ([burn_mod.BUNDLED_FONT] if burn_mod.BUNDLED_FONTS_DIR.is_dir() else [])
+        return {"fonts": list(dict.fromkeys(names + burn_mod.arabic_fonts_installed()))}
 
     @app.post("/api/jobs/{job_id}/cancel")
     def cancel_job(job_id: str, request: Request):
