@@ -74,7 +74,8 @@ Resume survives restart/crash via `.part` files + HTTP Range + yt-dlp `--continu
 
 ```
 tarjim/
-  core/        job model, state machine, orchestrator, scheduler
+  core/        job model, state machine, orchestrator (job lifecycle), subtitle_steps
+               (generate / prepare / mux / burn subtitles), scheduler
   engines/     ytdlp.py, http.py, gallerydl.py, torrent.py (aria2c) — hardened subprocess adapters
   security/    sanitize.py (filename/URL), argguard.py (-- + reject leading -), ssrf.py, paths.py (realpath-root)
   store/       sqlite.py (WAL), migrations

@@ -29,7 +29,7 @@ def test_web_cookies_allowlist_and_style_clamp():
 def test_remote_sub_file_is_size_capped(tmp_path, monkeypatch):
     import urllib.request
 
-    from tarjim.core import orchestrator as o
+    from tarjim.core import subtitle_steps as o
 
     class Big(io.BytesIO):
         def __enter__(self):

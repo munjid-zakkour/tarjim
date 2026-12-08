@@ -302,7 +302,7 @@ def test_burn_whisper_fallback_when_no_subs(tmp_path, monkeypatch):
 
 
 def test_load_sub_file_local_and_lang(tmp_path):
-    from tarjim.core.orchestrator import load_sub_file
+    from tarjim.core.subtitle_steps import load_sub_file
 
     ext = tmp_path / "mysubs.srt"
     ext.write_text(_SRT, encoding="utf-8")

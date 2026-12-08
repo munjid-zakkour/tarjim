@@ -40,8 +40,9 @@ from ..core.batch import (
 from ..core.burn import make_style, pick_hwaccel
 from ..core.job import JobState
 from ..core.lang import LANG_CODE, is_lang, split_langs, sub_lang_of
-from ..core.orchestrator import TRUTHY, Orchestrator, find_video
+from ..core.orchestrator import TRUTHY, Orchestrator
 from ..core.subscriptions import ytdlp_list_entries, ytdlp_probe
+from ..core.subtitle_steps import find_video
 from ..security import OutsideRoot, resolve_within_root, validate_clip
 from ..store import Store, archive_path, default_db_path
 from .page import APP_JS, FAVICON_SVG, render_index
