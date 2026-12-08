@@ -65,6 +65,7 @@ jobs:
         run: python packaging/build.py
 
       - name: Smoke test the built app with its bundled tools
+        timeout-minutes: 10   # a crash in the windowed app is a dialog that would hang forever
         shell: bash
         env:
           TARJIM_PREFER_BUNDLED: "1"

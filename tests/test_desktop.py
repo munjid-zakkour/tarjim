@@ -93,6 +93,18 @@ def test_launcher_routes(monkeypatch, tmp_path):
     assert opened == ["http://127.0.0.1:8765/"] and (tmp_path / "Downloads" / "Tarjim").is_dir()
 
 
+def test_frozen_app_writes_utf8_to_a_cp1252_pipe(monkeypatch):
+    import io
+    out = io.TextIOWrapper(io.BytesIO(), encoding="cp1252")   # a Windows pipe
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    monkeypatch.setattr(sys, "stdout", out)
+    monkeypatch.setattr(sys, "stderr", out)
+    desktop._setup_stdio()
+    print("✓ مرحباً", file=out)                                    # raised UnicodeEncodeError
+    out.flush()
+    assert out.buffer.getvalue().decode("utf-8") == "✓ مرحباً\n"
+
+
 def test_quit_endpoint(tmp_path):
     pytest.importorskip("fastapi")
     from fastapi.testclient import TestClient
