@@ -55,7 +55,8 @@ CREATE TABLE IF NOT EXISTS jobs (
   created_at REAL NOT NULL,
   updated_at REAL NOT NULL,
   opts_json TEXT DEFAULT '{}',
-  pid INTEGER DEFAULT 0
+  pid INTEGER DEFAULT 0,
+  run TEXT DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS idx_jobs_state ON jobs(state);
 CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT);
@@ -73,7 +74,7 @@ CREATE TABLE IF NOT EXISTS presets (
 
 _COLS = ["id", "url", "kind", "state", "format_sel", "progress", "speed", "eta",
          "out_dir", "files_json", "engine", "engine_cmd_redacted", "error",
-         "created_at", "updated_at", "opts_json", "pid"]
+         "created_at", "updated_at", "opts_json", "pid", "run"]
 
 
 class Store:
@@ -101,6 +102,8 @@ class Store:
             self.conn.execute("ALTER TABLE jobs ADD COLUMN opts_json TEXT DEFAULT '{}'")
         if "pid" not in cols:   # ... and before the owning process was recorded
             self.conn.execute("ALTER TABLE jobs ADD COLUMN pid INTEGER DEFAULT 0")
+        if "run" not in cols:   # ... and which run of it (pids repeat across restarts)
+            self.conn.execute("ALTER TABLE jobs ADD COLUMN run TEXT DEFAULT ''")
         self.conn.commit()
 
     # ---- jobs -------------------------------------------------------------
@@ -160,7 +163,7 @@ class Store:
         for job in self.resumable():
             if job.pid == 0 and job.updated_at > stale:
                 continue
-            if not owner_alive(job.pid):
+            if not owner_alive(job.pid, job.run):
                 job.state = JobState.FAILED      # any in-flight state; not a normal transition
                 job.speed = job.eta = ""
                 job.error = "interrupted: Tarjim stopped before it finished — Retry resumes it"

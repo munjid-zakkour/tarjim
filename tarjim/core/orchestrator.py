@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING
 from ..engines import GalleryDlEngine, HttpEngine, TorrentEngine, YtDlpEngine
 from ..engines.base import EngineResult, ProgressEvent
 from ..security import OutsideRoot, guard_url, resolve_within_root
-from .job import Job, JobState, owner_alive
+from .job import RUN_ID, Job, JobState, owner_alive
 from .lang import is_lang, lang_tag, split_langs, sub_lang_of
 
 if TYPE_CHECKING:   # store imports core.job, so a runtime import here would be circular
@@ -192,7 +192,7 @@ class Orchestrator:
         # kept for resume/retry; secrets (proxy credentials, tokens) are never stored
         job.opts = {k: v for k, v in opts.items()
                     if not k.startswith("_") and k not in ("proxy", "po_token", "ensure_arabic")}
-        job.pid = os.getpid()
+        job.pid, job.run = os.getpid(), RUN_ID
         if needs_self_mux(opts):
             opts = {**opts, "_self_mux": True}
         engine = self.select_engine(job.url, opts)
@@ -495,7 +495,7 @@ class Orchestrator:
     def resume_all(self, opts: dict, on_progress=None) -> list[Job]:
         done = []
         for job in self.store.resumable():
-            if job.pid != os.getpid() and owner_alive(job.pid):
+            if job.pid != os.getpid() and owner_alive(job.pid, job.run):
                 continue    # another live process (web server, Laravel queue) is running it
             # reset to a runnable start: failed→queued already allowed; others re-enter via queued
             if job.state in (JobState.PAUSED, JobState.DOWNLOADING, JobState.READY,
