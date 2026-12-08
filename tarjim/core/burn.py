@@ -343,7 +343,10 @@ def merge_dual_ass(ass_bottom, ass_top, out_ass) -> bool:
 
 
 def _ass_escape(value) -> str:
-    return str(value).replace("\\", "\\\\").replace(":", "\\:").replace("'", "\\'")
+    """Escape a path for -vf: ffmpeg unescapes twice (filter option, then filtergraph),
+    so ':' and quotes (Windows C:, names like "a, b's [1]") survive both levels."""
+    v = re.sub(r"([\\':])", r"\\\1", str(value))          # level 1: option value
+    return re.sub(r"([\\'\[\],;])", r"\\\1", v)         # level 2: filtergraph
 
 
 def ass_filter_expr(ass_path) -> str:
