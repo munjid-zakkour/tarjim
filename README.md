@@ -148,8 +148,13 @@ written (never half-translated) and the download still succeeds with a warning. 
 digits and, for Arabic, Arabic punctuation; `tarjim doctor` shows which engine is active. Machine
 translation — review before publishing.
 
-Speech-to-text needs `whisper-cli` (`brew install whisper-cpp`) with `~/models/ggml-large-v3.bin`
-(or a `.bin` path via `--whisper-model`).
+Speech-to-text (`--ensure-arabic`, `--gen-langs`, `--whisper`, `tarjim transcribe`) uses one path:
+**whisper.cpp** (`brew install whisper-cpp`) with `~/models/ggml-large-v3.bin` — `--whisper-model`
+takes a `.bin` path or a name such as `small` for `~/models/ggml-small.bin`. It runs on the GPU
+when its build has one (Metal on Apple Silicon; CUDA/Vulkan builds elsewhere): on an M-series Mac
+an 8 s clip took 9 s with ~1 s of CPU, against 56 s and 213 s of CPU on the CPU alone. whisperx is
+the fallback when whisper.cpp is missing, and is still used for `transcribe --diarize`.
+`tarjim doctor` shows which one is active.
 
 ## Documentation
 

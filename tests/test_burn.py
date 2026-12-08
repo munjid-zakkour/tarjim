@@ -187,12 +187,12 @@ def test_burn_whisper_fallback_when_no_subs(tmp_path, monkeypatch):
     video.write_bytes(b"\0")          # video only, no .srt sidecar
     burned = {}
 
-    def fake_transcribe(media, out_dir=None, lang=None, model=None, **kw):
+    def fake_transcribe(media, dest_dir, lang=None, model=None):
         srt = tmp_path / "clip [z9].ar.srt"
         srt.write_text(_SRT, encoding="utf-8")
-        return {"ok": True, "subtitles": [str(srt)]}
+        return srt, "ar"
 
-    monkeypatch.setattr(tr, "run_transcribe", fake_transcribe)
+    monkeypatch.setattr(tr, "transcribe_beside", fake_transcribe)
     monkeypatch.setattr(burn, "burn_subtitles",
                         lambda v, p, out, **kw: (burned.update(src=Path(p).name)
                                                  or Path(out).write_bytes(b"\0") or True))
@@ -261,9 +261,9 @@ def test_burn_whisper_missing_is_graceful(tmp_path, monkeypatch):
     video.write_bytes(b"\0")
 
     def boom(*a, **k):
-        raise RuntimeError("whisperx is not installed")
+        raise RuntimeError("whisper-cli is not installed")
 
-    monkeypatch.setattr(tr, "run_transcribe", boom)
+    monkeypatch.setattr(tr, "transcribe_beside", boom)
     orch = _orch_with_video(tmp_path, monkeypatch, [str(video)])
     job = orch.run(orch.add("https://x.com/v"), {"burn": True, "whisper": True})
     assert not any(f.endswith(".burned.mp4") for f in job.files)   # no burn, no crash

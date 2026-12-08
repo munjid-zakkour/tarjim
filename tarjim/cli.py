@@ -197,8 +197,8 @@ def get(
         help="Also generate subtitles in these languages, e.g. fr,tr (Claude if "
              "ANTHROPIC_API_KEY is set, else offline Argos; Whisper when the video has none)"),
     whisper: bool = typer.Option(False, "--whisper", help="If no subtitles exist, generate them locally then burn"),
-    whisper_lang: str | None = typer.Option(None, "--whisper-lang", help="Whisper language (default ar)"),
-    whisper_model: str | None = typer.Option(None, "--whisper-model", help="Whisper model (default base)"),
+    whisper_lang: str | None = typer.Option(None, "--whisper-lang", help="Whisper language (default: auto-detect)"),
+    whisper_model: str | None = typer.Option(None, "--whisper-model", help="Whisper model: .bin path or name in ~/models (default large-v3)"),
     sponsorblock: bool = typer.Option(False, "--sponsorblock", help="Mark SponsorBlock segments"),
     sponsorblock_remove: bool = typer.Option(False, "--sponsorblock-remove", help="Remove segments"),
     clip: str | None = typer.Option(None, "--clip", help="Trim range START-END, e.g. 0:30-1:00"),
@@ -421,9 +421,19 @@ def doctor():
     else:
         line, good = "none — pip install 'tarjim[translate]' or 'tarjim[ai]' + ANTHROPIC_API_KEY", False
     typer.echo(f"  {typer.style('✓', fg='green') if good else typer.style('–', fg='yellow')} translation: {line}")
-    stt = shutil.which("whisper-cli") or shutil.which("whisperx")
-    mark = typer.style("✓", fg="green") if stt else typer.style("–", fg="yellow")
-    typer.echo(f"  {mark} speech-to-text: {Path(stt).name if stt else 'none (brew install whisper-cpp)'}")
+    from .core import transcribe as _stt
+    if shutil.which("whisper-cli") or shutil.which("whisper-cpp"):
+        gpu = _stt.gpu_backend()
+        model = _stt.ggml_model()
+        stt = (f"whisper.cpp ({'GPU: ' + gpu if gpu else 'GPU if built with CUDA/Vulkan, else CPU'})"
+               + ("" if model.is_file() else f" — model missing: {model}"))
+        good = model.is_file()
+    elif shutil.which("whisperx"):
+        stt, good = "whisperx (CPU on macOS; brew install whisper-cpp for the GPU)", True
+    else:
+        stt, good = "none (brew install whisper-cpp)", False
+    mark = typer.style("✓", fg="green") if good else typer.style("–", fg="yellow")
+    typer.echo(f"  {mark} speech-to-text: {stt}")
     typer.echo(f"\n  tarjim {__version__}")
     raise typer.Exit(0 if ok else 1)
 
@@ -710,16 +720,27 @@ def schedule(
 def transcribe(
     file: str = typer.Argument(..., help="Local media file to transcribe"),
     out: str | None = typer.Option(None, "-o", "--out", help="Output dir (default: the file's folder)"),
-    model: str = typer.Option("base", "--model", help="Whisper model (base, small, medium, large)"),
+    model: str | None = typer.Option(
+        None, "--model", help="whisper.cpp: a .bin path or name in ~/models (default large-v3); "
+                              "whisperx: base/small/medium/large"),
     lang: str | None = typer.Option(None, "--lang", help="Language, e.g. ar (auto if unset)"),
     diarize: bool = typer.Option(False, "--diarize", help="Label speakers (needs whisperx + HF token)"),
-    binary: str = typer.Option("whisperx", "--binary", help="Transcription tool on PATH"),
+    binary: str = typer.Option(
+        "auto", "--binary", help="auto = whisper.cpp (GPU when available), whisperx fallback; "
+                                 "or a tool name on PATH"),
     json_out: bool = typer.Option(False, "--json"),
 ):
     """Generate subtitles for a local media file with Whisper (optional speaker labels)."""
-    from .core.transcribe import run_transcribe
+    from .core.transcribe import run_transcribe, transcribe_beside
     try:
-        res = run_transcribe(file, out, binary=binary, model=model, lang=lang, diarize=diarize)
+        if binary == "auto" and not diarize:
+            dest = Path(out).expanduser() if out else Path(file).expanduser().resolve().parent
+            dest.mkdir(parents=True, exist_ok=True)
+            srt, got = transcribe_beside(file, dest, lang=lang, model=model)
+            res = {"ok": True, "subtitles": [str(srt)], "lang": got}
+        else:
+            res = run_transcribe(file, out, binary="whisperx" if binary == "auto" else binary,
+                                 model=model or "base", lang=lang, diarize=diarize)
     except Exception as e:  # noqa: BLE001 (missing tool / file)
         typer.secho(f"✗ {e}", fg="red", err=True)
         raise typer.Exit(2) from e
