@@ -27,6 +27,13 @@ def test_bin_when_no_extension_anywhere():
     assert D("https://h/stream", {"name": "file"}) == "file.bin"
 
 
+def test_dotted_name_is_not_an_extension():
+    assert D("https://h/clip.mp4", {"name": "Lec 1.2"}) == "Lec 1.2.mp4"
+    assert D("https://h/clip.mp4", {"name": "المحاضرة 3.1 - final"}) == "المحاضرة 3.1 - final.mp4"
+    assert D("https://h/v1.0/stream", {}) == "stream.bin"          # nothing real: sniffed later
+    assert D("https://h/clip.MP4", {"name": "x"}) == "x.MP4"
+
+
 def test_query_string_stripped():
     assert D("https://h/clip.mp4?token=abc&x=1", {"name": "x"}) == "x.mp4"
 

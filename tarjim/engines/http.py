@@ -17,6 +17,18 @@ _UA = "Tarjim/2.0 (+https://tarjim.io)"
 _CHUNK = 1 << 16
 
 
+# mimetypes depends on the OS (Windows doesn't know .mkv), so media types are listed here
+_MEDIA_EXT = {".mp4", ".mkv", ".webm", ".mov", ".m4v", ".avi", ".ts", ".flv", ".wmv", ".mpg",
+              ".mpeg", ".3gp", ".m4a", ".mp3", ".aac", ".opus", ".ogg", ".flac", ".wav",
+              ".srt", ".vtt", ".ass", ".bin"}
+
+
+def _known_ext(name: str) -> str:
+    """The name's extension if it is a real file type ('.mp4', '.mkv'), else ''."""
+    ext = os.path.splitext(name)[1]
+    return ext if ext and (ext.lower() in _MEDIA_EXT or mimetypes.guess_type("x" + ext)[0]) else ""
+
+
 def _real_ext(content_type: str, head: bytes) -> str:
     """The media extension for a download whose URL has none (signed CDN links such as
     Coursera/CloudFront): the server's video/audio Content-Type, else the file's own
@@ -42,9 +54,9 @@ class HttpEngine:
         """Pick a safe filename; infer the extension from the URL when the
         chosen name has none (so `-n 'فيديو'` on a .mp4 URL yields `.mp4`)."""
         url_base = os.path.basename(safe_url.split("?", 1)[0])
-        url_ext = os.path.splitext(url_base)[1]
+        url_ext = _known_ext(url_base)
         name = opts.get("name") or url_base or "download"
-        if not os.path.splitext(name)[1]:
+        if not _known_ext(name):   # "Lec 1.2": '.2' is part of the name, not a type
             name += url_ext or ".bin"
         return sanitize_filename(str(opts.get("name_prefix") or "") + name)
 
