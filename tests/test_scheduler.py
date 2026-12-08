@@ -133,3 +133,38 @@ def test_page_has_scheduler_buttons(tmp_path, monkeypatch):
     c, _ = _client(tmp_path, monkeypatch, cap=1)
     js = c.get("/app.js").text
     assert "data-pause" in js and "data-resume" in js and "data-up" in js and "data-down" in js
+
+
+def test_big_batch_does_not_block_other_requests(tmp_path, monkeypatch):
+    """Queueing a long list writes to the database once per item: other requests (the
+    page's own polling, the live updates) must still be answered meanwhile."""
+    pytest.importorskip("fastapi")
+    import threading
+    import time
+
+    from fastapi.testclient import TestClient
+
+    import tarjim.api.server as server
+
+    real_add = server.Orchestrator.add
+
+    def slow_add(self, url, **kw):
+        time.sleep(0.05)                                    # a slow disk, 20 items -> ~1 s
+        return real_add(self, url, **kw)
+
+    monkeypatch.setattr(server.Orchestrator, "add", slow_add)
+    monkeypatch.setattr(server.Orchestrator, "run", lambda self, job, opts, **kw: job)  # no download
+    app = server.create_app(out_dir=str(tmp_path), token="t", db_path=tmp_path / "t.db")
+    text = "\n".join(f"https://x.com/{i}" for i in range(20))
+    with TestClient(app, base_url="http://127.0.0.1:8770") as c:
+        done = {}
+        t = threading.Thread(target=lambda: done.update(r=c.post(
+            "/api/jobs", json={"kind": "batch", "text": text}, headers=H).json()))
+        t.start()
+        time.sleep(0.2)                                     # the batch is being queued now
+        t0 = time.monotonic()
+        assert c.get("/api/fonts", headers=H).status_code == 200
+        waited = time.monotonic() - t0
+        t.join()
+    assert done["r"]["queued"] == 20
+    assert waited < 0.5, f"a request waited {waited:.2f}s behind the batch"
