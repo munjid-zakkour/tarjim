@@ -35,6 +35,13 @@ h1{font-family:"Hoefler Text",Georgia,serif;font-size:30px;font-weight:600}
 .grid select{background:var(--bg);border:1px solid var(--line);border-radius:8px;color:var(--text);
  padding:5px 8px;font-size:13px;margin-inline-start:auto}
 .sel{grid-column:1 / -1}
+.subs{margin:0 16px 14px;border:1px solid var(--line);border-radius:10px;padding:10px 12px}
+.subs h4{margin:0 0 8px;font-size:12px;color:var(--muted);font-weight:500}
+.subs .rows{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:6px 14px;
+ max-height:190px;overflow:auto}
+.subs label{display:flex;align-items:center;gap:7px;font-size:13px}
+.subs input{accent-color:var(--accent)}
+.subs .k{font-size:11px;color:var(--muted)}
 .style-row .controls{display:flex;gap:8px;margin-inline-start:auto;align-items:center}
 .style-row input[type=number]{width:60px;background:var(--bg);border:1px solid var(--line);
  border-radius:8px;color:var(--text);padding:5px 6px;font-size:13px}
@@ -158,7 +165,7 @@ def render_index(token: str, ensure_arabic: bool = False) -> str:
             <option value="720">720p</option>
             <option value="480">480p</option>
           </select>
-          <button type="button" id="probe" title="افحص الجودات المتاحة · List available qualities">فحص · Probe</button>
+          <button type="button" id="probe" title="افحص الجودات والترجمات المتاحة قبل التنزيل · List qualities and subtitles before downloading">فحص · Probe</button>
         </span>
       </label>
       <label class="sel style-row">تنسيق الحرق · Burn style
@@ -169,6 +176,10 @@ def render_index(token: str, ensure_arabic: bool = False) -> str:
           <input id="margin" type="number" min="0" max="120" placeholder="24" title="الهامش · Margin">
         </span>
       </label>
+    </div>
+    <div class="subs" id="subs" hidden>
+      <h4>الترجمات المتاحة — اختر ما تريد تنزيله · Available subtitles — pick what to download</h4>
+      <div class="rows" id="subrows"></div>
     </div>
     <div class="preview"><b id="pv">نموذج ترجمة عربية · 123</b></div>
   </details>
@@ -274,6 +285,11 @@ function collectOpts(url){
   if($('thumb').checked) o.thumbnail = true;
   if($('arnorm').checked) o.ar_normalize = true;
   if($('quality').value) o.max_height = parseInt($('quality').value, 10);
+  const picked = [...document.querySelectorAll('#subrows input:checked')];
+  if(picked.length){
+    o.sub_langs = picked.map(c=>c.value).join(',');
+    if(picked.some(c=>c.dataset.auto==='1')) o.auto_subs = true;
+  }
   if($('color').value.toLowerCase() !== '#ffffff') o.sub_color = $('color').value;
   if($('size').value) o.sub_size = parseInt($('size').value, 10);
   if($('outline').value) o.sub_outline = parseFloat($('outline').value);
@@ -319,10 +335,30 @@ $('probe').onclick = async ()=>{
       o.value = h; o.textContent = h + 'p' + (h>=2160?' (4K)':'');
       q.appendChild(o);
     }
+    renderSubs((d && d.subtitles) || []);
     b.textContent = hs.length ? (hs.length + ' جودة · formats') : 'لا جودات · none';
   }catch(e){ b.textContent = 'تعذّر · failed'; }
   finally{ b.disabled = false; setTimeout(()=>{ b.textContent = was; }, 2500); }
 };
+// subtitle tracks the video offers (names come from the site -> textContent only)
+const KIND = {up:'مرفوعة · uploaded', auto:'تلقائية · auto', tr:'مترجمة آليًا · machine'};
+function renderSubs(tracks){
+  const box = $('subs'), rows = $('subrows'); rows.replaceChildren();
+  box.hidden = false;
+  if(!tracks.length){
+    const e = document.createElement('div'); e.className = 'k';
+    e.textContent = 'لا ترجمات متاحة — فعّل «ترجمة عربية تلقائية» لتوليدها · None offered — enable Auto Arabic to generate';
+    rows.appendChild(e); return;
+  }
+  for(const t of tracks){
+    const l = document.createElement('label'), c = document.createElement('input');
+    c.type = 'checkbox'; c.value = t.lang; c.dataset.auto = t.auto ? '1' : '0';
+    const n = document.createElement('span'); n.textContent = t.name + ' (' + t.lang + ')';
+    const k = document.createElement('span'); k.className = 'k';
+    k.textContent = t.translated ? KIND.tr : t.auto ? KIND.auto : KIND.up;
+    l.append(c, n, k); rows.appendChild(l);
+  }
+}
 // live updates via Server-Sent Events (EventSource can't set headers -> token in query)
 const es = new EventSource('/api/events?token=' + encodeURIComponent(TOKEN));
 es.onmessage = (e)=>{ try{ render(JSON.parse(e.data).jobs||[]); }catch(_){} };

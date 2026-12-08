@@ -502,6 +502,43 @@ def formats(
         typer.echo(f"{h}p" + (" (4K)" if h >= 2160 else ""))
 
 
+@app.command()
+def captions(
+    url: str = typer.Argument(..., help="Video URL to probe (nothing is downloaded)"),
+    cookies: str | None = typer.Option(None, "-c", "--cookies", help="Browser name for cookies"),
+    show_all: bool = typer.Option(False, "--all", help="Also list every machine-translated track"),
+    json_out: bool = typer.Option(False, "--json"),
+):
+    """List the subtitles a video offers BEFORE downloading (uploaded, auto-generated,
+    auto-translated) — then pick with `get -l ar,en [--auto-subs]`."""
+    from .core.subscriptions import ytdlp_probe
+    try:
+        info = ytdlp_probe(url, cookies=cookies)
+    except Exception as e:  # noqa: BLE001 (unsafe URL / yt-dlp missing)
+        typer.secho(f"✗ {e}", fg="red", err=True)
+        raise typer.Exit(2) from e
+    tracks = info["subtitles"]
+    if json_out:
+        typer.echo(json.dumps({"title": info["title"], "subtitles": tracks}, ensure_ascii=False))
+        return
+    if not tracks:
+        typer.secho("✗ no subtitles offered (try --ensure-arabic or --whisper to generate them)",
+                    fg="yellow", err=True)
+        raise typer.Exit(1)
+    if info["title"]:
+        typer.secho(info["title"], bold=True)
+    hidden = 0
+    for t in tracks:
+        if t["translated"] and not show_all and t["lang"] not in ("ar", "en"):
+            hidden += 1
+            continue
+        kind = ("machine-translated" if t["translated"] else "auto-generated") if t["auto"] else "uploaded"
+        typer.echo(f"  {t['lang']:<10} {kind:<19} {t['name']}")
+    if hidden:
+        typer.echo(f"  … {hidden} more machine-translated languages (--all)")
+    typer.echo("\n  pick:  tarjim get URL -l ar,en" + ("  --auto-subs" if any(t["auto"] for t in tracks) else ""))
+
+
 def _course_opts(base: dict, lec: dict) -> dict:
     """Merge manifest + per-lecture options and turn a subs map into --sub-file specs."""
     opts = {**base, **(lec.get("options") or {})}

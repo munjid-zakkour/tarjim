@@ -11,6 +11,7 @@ from __future__ import annotations
 import asyncio
 import glob
 import json
+import re
 import secrets
 import threading
 from pathlib import Path
@@ -23,7 +24,7 @@ from ..core import subs as _subs
 from ..core.burn import ass_colour
 from ..core.job import JobState
 from ..core.orchestrator import _TRUE, Orchestrator, _find_video, _sub_lang_of
-from ..core.subscriptions import ytdlp_formats
+from ..core.subscriptions import ytdlp_probe
 from ..security import OutsideRoot, resolve_within_root
 from ..store import Store, default_db_path
 from .page import APP_JS, FAVICON_SVG, render_index
@@ -39,6 +40,9 @@ def _list_srts(job) -> dict[str, Path]:
             if f.endswith(".srt") and Path(f).exists()}
 
 
+_LANGS = re.compile(r"[A-Za-z0-9][A-Za-z0-9_\-]*(,[A-Za-z0-9][A-Za-z0-9_\-]*)*")  # never "-x"
+
+
 def _opts_from(data: dict) -> dict:
     """Engine options from a create/retry request body (page controls → opts)."""
     opts: dict = {}
@@ -50,6 +54,11 @@ def _opts_from(data: dict) -> dict:
         opts["ensure_arabic"] = data["ensure_arabic"] is True
     if data.get("embed_subs"):
         opts["subtitles"] = opts["embed_subs"] = True
+    langs = str(data.get("sub_langs") or "")
+    if langs and len(langs) <= 200 and _LANGS.fullmatch(langs):  # picked in the track list
+        opts["subtitles"], opts["sub_langs"] = True, langs
+        if data.get("auto_subs"):
+            opts["auto_subs"] = True
     if data.get("thumbnail"):
         opts["thumbnail"] = True
     if data.get("max_height"):
@@ -202,7 +211,9 @@ def create_app(out_dir: str = ".", token: str | None = None,
         require_auth(request)
         url = request.query_params.get("url", "")
         try:
-            return {"heights": ytdlp_formats(url)}
+            info = ytdlp_probe(url)   # one request: qualities + subtitle tracks
+            return {"heights": info["heights"], "subtitles": info["subtitles"],
+                    "title": info["title"]}
         except Exception as e:  # noqa: BLE001 (bad/unsafe url or probe failure)
             raise HTTPException(400, str(e)) from e
 
