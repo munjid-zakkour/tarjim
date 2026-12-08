@@ -82,3 +82,15 @@ def test_web_prefers_extension_port(monkeypatch):
     finally:
         s.close()
     assert cli._pick_port("127.0.0.1") == busy              # free again -> the fixed one
+
+
+def test_live_updates_end_when_server_stops(tmp_path):
+    pytest.importorskip("fastapi")
+    from fastapi.testclient import TestClient
+
+    import tarjim.api.server as server
+    app = server.create_app(out_dir=str(tmp_path), token="t", db_path=tmp_path / "t.db")
+    app.state.stopping = lambda: True               # what Ctrl+C sets via uvicorn's should_exit
+    c = TestClient(app, base_url="http://127.0.0.1:8765")
+    r = c.get("/api/events?token=t")                # returns instead of streaming forever
+    assert r.status_code == 200 and r.text == ""

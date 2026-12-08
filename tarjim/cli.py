@@ -523,8 +523,10 @@ def web(
     typer.echo("  (token required · strict CSP · Ctrl+C to stop)")
     if not no_open and _is_local(host):
         threading.Timer(0.7, lambda: webbrowser.open(url)).start()
-    # Open pages keep a live-updates stream; don't let them hold Ctrl+C hostage.
-    uvicorn.run(application, host=host, port=port, log_level="warning", timeout_graceful_shutdown=2)
+    server = uvicorn.Server(uvicorn.Config(application, host=host, port=port, log_level="warning",
+                                           timeout_graceful_shutdown=2))
+    application.state.stopping = lambda: server.should_exit   # ends open live-update streams
+    server.run()
 
 
 @app.command(context_settings=_PASS)
