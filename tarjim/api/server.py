@@ -20,6 +20,7 @@ from urllib.parse import parse_qs, urlsplit
 
 from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.responses import (
+    FileResponse,
     HTMLResponse,
     JSONResponse,
     PlainTextResponse,
@@ -294,6 +295,8 @@ def create_app(out_dir: str = ".", token: str | None = None,
     burning: set[str] = set()   # job ids whose subtitles are being (re)burned
     burn_info: dict[str, str] = {}   # job id -> "37% · 2.1x · ETA 1:20" for a re-burn
     burn_stops: dict[str, threading.Event] = {}   # job id -> cancel event of its re-burn
+    # the UI's copy of each job's thumbnail, named by job id (never inside the output folder)
+    thumbs_dir = Path(db_path).parent / "thumbs"
     jobopts: dict[str, dict] = {}   # job id -> opts, so retry re-runs with the same settings
                                     # (in-memory; after a restart retry uses the job's stored opts)
     # --- scheduler: cap concurrency so jobs queue, and can be paused / reordered ---
@@ -416,6 +419,18 @@ def create_app(out_dir: str = ".", token: str | None = None,
         except Exception as e:  # noqa: BLE001 (bad/unsafe url or probe failure)
             raise HTTPException(400, str(e)) from e
 
+    _THUMB_TYPES = {"jpg": "image/jpeg", "jpeg": "image/jpeg", "png": "image/png",
+                    "webp": "image/webp"}
+
+    def _thumb_of(job_id: str) -> Path | None:
+        if not re.fullmatch(r"[\w-]{1,64}", job_id):   # a file name in thumbs_dir, nothing else
+            return None
+        for ext in _THUMB_TYPES:
+            p = thumbs_dir / f"{job_id}.{ext}"
+            if p.is_file():
+                return p
+        return None
+
     def _annotate(job) -> dict:
         with sched:   # a consistent view: order can change between the check and .index()
             waiting = job.id in order and job.id not in paused and job.id not in running
@@ -423,6 +438,7 @@ def create_app(out_dir: str = ".", token: str | None = None,
                    if waiting else None)
             is_paused = job.id in paused
         return {"burning": job.id in burning, "burn_info": burn_info.get(job.id, ""),
+                "thumb": _thumb_of(job.id) is not None,
                 "paused": is_paused,
                 "waiting": waiting, "pos": pos}
 
@@ -444,7 +460,8 @@ def create_app(out_dir: str = ".", token: str | None = None,
                             last[0] = now
                             st2.save(job)
 
-                    Orchestrator(st2, out_dir).run(job, opts, on_progress=_persist, cancel=ev)
+                    Orchestrator(st2, out_dir, thumbs_dir=str(thumbs_dir)).run(
+                        job, opts, on_progress=_persist, cancel=ev)
                     if job.id in holds and job.state == JobState.CANCELED:
                         paused_stop = True        # a pause stopped it (not a real cancel)
                         job.state = JobState.QUEUED   # hold as QUEUED so resume can re-run it
@@ -490,6 +507,9 @@ def create_app(out_dir: str = ".", token: str | None = None,
 
     def _forget(job_id: str) -> None:
         cancels.pop(job_id, None)
+        p = _thumb_of(job_id)
+        if p:   # the card is gone, so is its picture
+            p.unlink(missing_ok=True)
         jobopts.pop(job_id, None)
         burning.discard(job_id)
         with sched:
@@ -717,6 +737,17 @@ def create_app(out_dir: str = ".", token: str | None = None,
             return resolve_within_root(srts[name], [out_dir, job.out_dir or out_dir])
         except OutsideRoot as e:
             raise HTTPException(403, "outside output folder") from e
+
+    @app.get("/api/jobs/{job_id}/thumb")
+    def job_thumb(job_id: str, request: Request):
+        require_auth(request)
+        with Store(db_path) as st:
+            job = st.get(job_id)
+        p = _thumb_of(job.id) if job else None   # the stored id, not the request's text
+        if not p:
+            raise HTTPException(404, "no thumbnail")
+        return FileResponse(p, media_type=_THUMB_TYPES[p.suffix[1:]],
+                            headers={"Cache-Control": "private, max-age=300"})
 
     @app.get("/api/jobs/{job_id}/subs")
     def list_subs(job_id: str, request: Request):

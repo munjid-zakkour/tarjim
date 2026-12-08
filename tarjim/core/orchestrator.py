@@ -39,13 +39,15 @@ TRUTHY = {"on", "1", "true", "yes"}
 class Orchestrator:
     def __init__(self, store: Store, out_dir: str = ".",
                  ytdlp: YtDlpEngine | None = None, http: HttpEngine | None = None,
-                 gallery: GalleryDlEngine | None = None, torrent: TorrentEngine | None = None):
+                 gallery: GalleryDlEngine | None = None, torrent: TorrentEngine | None = None,
+                 thumbs_dir: str | None = None):
         self.store = store
         self.out_dir = str(Path(out_dir).expanduser())
         self.ytdlp = ytdlp or YtDlpEngine()
         self.http = http or HttpEngine()
         self.gallery = gallery or GalleryDlEngine()
         self.torrent = torrent or TorrentEngine()
+        self.thumbs_dir = thumbs_dir   # where the UI's copy of each job's thumbnail goes
 
     def select_engine(self, url: str, opts: dict):
         if opts.get("engine") == "http":
@@ -76,6 +78,8 @@ class Orchestrator:
         job.pid, job.run = os.getpid(), RUN_ID
         if needs_self_mux(opts):
             opts = {**opts, "_self_mux": True}
+        if self.thumbs_dir:
+            opts = {**opts, "_thumb": str(Path(self.thumbs_dir) / job.id)}
         engine = self.select_engine(job.url, opts)
         job.engine = engine.name
         try:
@@ -91,6 +95,8 @@ class Orchestrator:
             return job
 
         def _prog(ev: ProgressEvent):
+            if ev.title:
+                job.title = ev.title
             if ev.percent is not None:
                 job.progress = ev.percent
                 job.speed, job.eta = ev.speed, ev.eta
