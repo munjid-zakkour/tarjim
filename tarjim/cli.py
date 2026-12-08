@@ -6,6 +6,7 @@ Commands: get · batch · list · rm · resume · subs · config · doctor · we
 from __future__ import annotations
 
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -438,10 +439,56 @@ def doctor():
     raise typer.Exit(0 if ok else 1)
 
 
+WEB_PORT = 8765   # fixed default so the browser extension finds `tarjim web`
+
+
+def _pick_port(host: str) -> int:
+    """WEB_PORT when it's free, else any free port."""
+    import socket
+    for want in (WEB_PORT, 0):
+        s = socket.socket()
+        if os.name != "nt":   # bind like uvicorn does, so lingering connections don't read as "busy"
+            s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        try:
+            s.bind((host, want))
+            return s.getsockname()[1]
+        except OSError:
+            continue
+        finally:
+            s.close()
+    raise typer.Exit(1)
+
+
+@app.command()
+def extension(
+    out: str = typer.Option("tarjim-extension", "-o", "--out", help="Folder to put the extension in"),
+    zip_out: bool = typer.Option(False, "--zip", help="Also write <folder>.zip (Firefox / store upload)"),
+):
+    """Install the browser extension (Chrome, Edge, Brave, Firefox): copy it to a folder and
+    show how to load it. It sends the page or a link to `tarjim web` on this computer."""
+    src = Path(__file__).parent / "assets" / "extension"
+    dest = Path(out).expanduser().resolve()
+    if dest.exists() and any(dest.iterdir()) and not (dest / "manifest.json").is_file():
+        typer.secho(f"✗ {dest} exists and is not a Tarjim extension folder", fg="red", err=True)
+        raise typer.Exit(2)
+    shutil.copytree(src, dest, dirs_exist_ok=True)
+    typer.secho(f"✓ extension → {dest}", fg="green")
+    if zip_out:
+        archive = shutil.make_archive(str(dest), "zip", root_dir=dest)
+        typer.secho(f"✓ {archive}", fg="green")
+    typer.echo(
+        "\nChrome / Edge / Brave:  open chrome://extensions → Developer mode → Load unpacked → "
+        f"{dest}\nFirefox:  open about:debugging#/runtime/this-firefox → Load Temporary Add-on → "
+        f"{dest / 'manifest.json'}  (until Firefox restarts)\n"
+        f"\nThen run `tarjim web` (port {WEB_PORT}) and use the Tarjim button or right-click → "
+        "Download with Tarjim.")
+
+
 @app.command()
 def web(
     host: str = typer.Option("127.0.0.1", "--host"),
-    port: int = typer.Option(0, "--port", help="0 = pick a free port"),
+    port: int = typer.Option(0, "--port", help="0 = 8765 if free (the browser extension's "
+                                                "default), else any free port"),
     out: str = typer.Option(".", "-o", "--out"),
     no_open: bool = typer.Option(False, "--no-open"),
     allow_lan: bool = typer.Option(False, "--allow-lan"),
@@ -450,7 +497,6 @@ def web(
 ):
     """Launch the local Web UI (127.0.0.1 only by default)."""
     import secrets as _secrets
-    import socket
     import threading
     import webbrowser
 
@@ -465,10 +511,10 @@ def web(
         typer.secho("--allow-lan requires --password.", fg="red", err=True)
         raise typer.Exit(2)
     if not port:
-        s = socket.socket()
-        s.bind((host, 0))
-        port = s.getsockname()[1]
-        s.close()
+        port = _pick_port(host)
+        if port != WEB_PORT:
+            typer.secho(f"  port {WEB_PORT} is busy — the browser extension needs its address set "
+                        f"to http://127.0.0.1:{port}", fg="yellow")
     _store().set_setting("max_concurrent", str(max(1, jobs)))
     token = _secrets.token_urlsafe(24)
     application = create_app(out_dir=out, token=token, port=port)
@@ -477,7 +523,10 @@ def web(
     typer.echo("  (token required · strict CSP · Ctrl+C to stop)")
     if not no_open and _is_local(host):
         threading.Timer(0.7, lambda: webbrowser.open(url)).start()
-    uvicorn.run(application, host=host, port=port, log_level="warning")
+    server = uvicorn.Server(uvicorn.Config(application, host=host, port=port, log_level="warning",
+                                           timeout_graceful_shutdown=2))
+    application.state.stopping = lambda: server.should_exit   # ends open live-update streams
+    server.run()
 
 
 @app.command(context_settings=_PASS)

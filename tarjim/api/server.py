@@ -326,9 +326,11 @@ def create_app(out_dir: str = ".", token: str | None = None,
     def events(request: Request):
         require_auth(request)  # EventSource sends the token via ?token=
 
+        stopping = getattr(request.app.state, "stopping", lambda: False)
+
         async def gen():
             last, idle = None, 0
-            while not await request.is_disconnected():
+            while not stopping() and not await request.is_disconnected():  # Ctrl+C ends it cleanly
                 frame = _events_payload(db_path, _annotate)
                 if frame != last:              # only push changes: the browser re-renders less
                     last, idle = frame, 0
