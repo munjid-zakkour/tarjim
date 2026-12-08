@@ -165,7 +165,7 @@ def import_argos():
         import argostranslate.package as ap
         import argostranslate.translate as at
     except (ImportError, OSError) as e:   # OSError: a native library (DLL) failed to load
-        if importlib.util.find_spec("argostranslate") is not None:
+        if "argostranslate" in sys.modules or importlib.util.find_spec("argostranslate"):
             log.warning("Argos is installed but failed to load: %s: %s", type(e).__name__, e)
         return None
     return ap, at
