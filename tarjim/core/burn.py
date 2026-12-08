@@ -267,9 +267,12 @@ _X264_PRESET = "veryfast"
 
 
 def _encoder_args(crf: int, hwaccel: str | None, bitrate_k: int | None) -> list[str]:
-    if str(hwaccel).lower() == "auto":
-        hwaccel = detect_hwaccel()
-    hw = _HWENC.get(str(hwaccel).lower(), "") if hwaccel else ""
+    """``hwaccel``: an _HWENC name, 'auto', or 'cpu' (x264). Unset -> VideoToolbox on
+    macOS (13.5 s vs 23.7 s per 1080p minute, same SSIM, ~40% bigger), x264 elsewhere."""
+    choice = str(hwaccel or "").lower() or ("auto" if sys.platform == "darwin" else "")
+    if choice == "auto":
+        choice = detect_hwaccel()
+    hw = _HWENC.get(choice, "")
     if bitrate_k:
         if hw:
             return ["-c:v", hw, "-b:v", f"{bitrate_k}k"]

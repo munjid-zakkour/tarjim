@@ -109,6 +109,8 @@ def _vidsub_opts(data: dict, opts: dict) -> None:
         opts["clean_subs"] = True
     if data.get("hw"):
         opts["hwaccel"] = "auto"
+    elif _num(data, "crf", int, 0, 51) is not None:
+        opts["hwaccel"] = "cpu"      # a typed CRF asks for x264 (macOS burns default to hardware)
     if data.get("archive"):
         from ..store import app_data_dir
         opts["archive"] = str(app_data_dir() / "archive.txt")

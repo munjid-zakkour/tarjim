@@ -38,11 +38,18 @@ def test_bundled_arabic_font_is_shipped_and_used():
     assert "fontsdir=" in burn.ass_filter_expr("/tmp/sub.ass")   # libass pointed at the bundle
 
 
-def test_encoder_args_crf_hw_and_bitrate():
-    assert burn._encoder_args(18, None, None) == ["-c:v", "libx264", "-preset", "veryfast", "-crf", "18"]
+def test_encoder_args_crf_hw_and_bitrate(monkeypatch):
+    assert burn._encoder_args(18, "cpu", None) == ["-c:v", "libx264", "-preset", "veryfast", "-crf", "18"]
     assert burn._encoder_args(18, "videotoolbox", None)[:2] == ["-c:v", "h264_videotoolbox"]
-    br = burn._encoder_args(20, None, 800)
+    br = burn._encoder_args(20, "cpu", 800)
     assert "-b:v" in br and "800k" in br       # size-cap path uses target bitrate, not crf
+    monkeypatch.setattr(burn, "detect_hwaccel", lambda: "videotoolbox")
+    monkeypatch.setattr(burn.sys, "platform", "darwin")          # unset -> hardware on macOS
+    assert burn._encoder_args(18, None, None)[:2] == ["-c:v", "h264_videotoolbox"]
+    monkeypatch.setattr(burn, "detect_hwaccel", lambda: "")       # none works -> x264
+    assert burn._encoder_args(18, None, None)[1] == "libx264"
+    monkeypatch.setattr(burn.sys, "platform", "linux")            # elsewhere: x264 unless asked
+    assert burn._encoder_args(18, None, None)[1] == "libx264"
 
 
 def test_compute_bitrate_k(monkeypatch):
@@ -268,3 +275,10 @@ def test_burn_whisper_missing_is_graceful(tmp_path, monkeypatch):
     job = orch.run(orch.add("https://x.com/v"), {"burn": True, "whisper": True})
     assert not any(f.endswith(".burned.mp4") for f in job.files)   # no burn, no crash
     assert job.state.value == "completed"                          # download still succeeded
+
+
+def test_typed_crf_means_x264_but_preset_crf_keeps_the_default():
+    from tarjim.api import server
+    assert server._opts_from({"crf": "22"})["hwaccel"] == "cpu"
+    assert "hwaccel" not in server._opts_from({"preset": "social"})     # preset crf: default
+    assert server._opts_from({"crf": "22", "hw": True})["hwaccel"] == "auto"

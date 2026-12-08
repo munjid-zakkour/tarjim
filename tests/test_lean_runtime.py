@@ -27,7 +27,8 @@ def test_burns_run_one_at_a_time(monkeypatch, tmp_path):
             active[0] -= 1
         return 1
     monkeypatch.setattr(burn, "_ffmpeg", fake_ffmpeg)
-    ts = [threading.Thread(target=burn.burn, args=("v.mp4", "a.ass", tmp_path / f"o{i}.mp4"))
+    ts = [threading.Thread(target=burn.burn, args=("v.mp4", "a.ass", tmp_path / f"o{i}.mp4"),
+                           kwargs={"hwaccel": "cpu"})
           for i in range(3)]
     [t.start() for t in ts]
     [t.join() for t in ts]
@@ -53,7 +54,7 @@ def test_burn_reports_percent_speed_and_eta(monkeypatch, tmp_path):
     events = []
     burn._ENCODE_SLOT.acquire()
     t = threading.Thread(target=burn.burn, args=("v.mp4", "a.ass", tmp_path / "o.mp4"),
-                         kwargs={"on_progress": lambda *a: events.append(a)})
+                         kwargs={"on_progress": lambda *a: events.append(a), "hwaccel": "cpu"})
     t.start()
     threading.Event().wait(0.1)
     burn._ENCODE_SLOT.release()
