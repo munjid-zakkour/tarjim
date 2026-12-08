@@ -17,6 +17,7 @@ import logging
 import os
 import re
 import textwrap
+from concurrent.futures import ThreadPoolExecutor
 
 from .subs import arabic_punctuation, to_western_digits
 
@@ -25,6 +26,7 @@ log = logging.getLogger("tarjim.translate")
 MODEL = os.environ.get("TARJIM_CLAUDE_MODEL", "claude-opus-5-5")
 EFFORT = os.environ.get("TARJIM_CLAUDE_EFFORT", "medium")
 BATCH = 40          # cues per Claude request
+WORKERS = 4         # Claude requests in flight (batches are independent: context is source text)
 CONTEXT = 3         # previous cues sent (untranslated) for continuity
 WRAP = 42           # max characters per subtitle line after translation
 
@@ -90,8 +92,9 @@ def _claude_batch(client, items: list[tuple[int, str]], context: list[str],
                "context": context, "cues": [{"id": i, "text": t} for i, t in items]}
     try:
         resp = client.beta.messages.create(
-            model=MODEL, max_tokens=16000,
-            system=_SYSTEM, cache_control={"type": "ephemeral"},   # stable prefix is cached
+            # no cache_control: every batch ends in its own cues, so a cache entry would
+            # only add the write premium with nothing to read (the fixed prefix is too short)
+            model=MODEL, max_tokens=16000, system=_SYSTEM,
             output_config={"effort": EFFORT, "format": {"type": "json_schema", "schema": _SCHEMA}},
             betas=["server-side-fallback-2026-07-01"], fallbacks="default",
             messages=[{"role": "user", "content": json.dumps(payload, ensure_ascii=False)}],
@@ -134,8 +137,14 @@ def _claude(texts: list[str], src: str, tgt: str, cancel=None) -> list[str | Non
             elif size > 5:                        # retry this slice in smaller batches
                 run(s, e, max(5, size // 4))
 
+    # The first batch runs alone: a bad key / missing model fails once, not WORKERS times.
+    # The rest run in parallel; each worker keeps the retry-smaller rule for its batch.
     try:
-        run(0, len(texts), BATCH)
+        run(0, min(BATCH, len(texts)), BATCH)
+        rest = range(BATCH, len(texts), BATCH)
+        with ThreadPoolExecutor(WORKERS) as pool:
+            for f in [pool.submit(run, s, min(s + BATCH, len(texts)), BATCH) for s in rest]:
+                f.result()
     except _Fatal as e:
         log.warning("Claude unavailable (%s) — using offline Argos", e)
     return result
