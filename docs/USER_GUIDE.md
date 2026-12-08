@@ -49,6 +49,9 @@ tarjim web --no-open       # don't open a browser automatically
   password (or reads `TARJIM_WEB_PASSWORD`; `--password <pw>` works too but shows in `ps`).
   Other devices open `http://<this-computer's-IP>:<port>/` and sign in with the password.
   It is plain HTTP: anyone on the same network can read the traffic, so use it only on a network you trust.
+  If the page doesn't open from another device: allow Python when macOS asks about incoming
+  connections, and if a VPN is on (e.g. ProtonVPN), enable its **Allow LAN connections**. The VPN
+  blocks local-network traffic otherwise. Tested with a phone on the same Wi-Fi.
 
 ## 4. Pause / resume / cancel & delete modes
 
