@@ -35,7 +35,7 @@ def _find_video(files: list[str]) -> Path | None:
 def _sidecars(video: Path) -> dict[str, Path]:
     """The video's .srt sidecars by language (first file per language wins)."""
     by_lang: dict[str, Path] = {}
-    for s in sorted(video.parent.glob(glob.escape(video.stem) + "*.srt")):
+    for s in sorted(video.parent.glob(glob.escape(video.stem) + ".*.srt")):
         if "+" in s.name[len(video.stem):]:  # a merged bilingual track we made (--dual)
             continue
         by_lang.setdefault(_sub_lang_of(s), s)
@@ -59,7 +59,29 @@ _SUB_PROCESSING = ("burn", "clean_subs", "sub_offset", "ar_normalize", "translat
 
 
 def needs_self_mux(opts: dict) -> bool:
-    return bool(opts.get("embed_subs")) and any(opts.get(k) for k in _SUB_PROCESSING)
+    return bool(opts.get("embed_subs")) and (bool(opts.get("soft_langs"))
+                                              or any(opts.get(k) for k in _SUB_PROCESSING))
+
+
+def _langs(spec) -> set[str]:
+    """'ar,en' / ['ar','en'] -> {'ar','en'}."""
+    items = spec if isinstance(spec, (list, tuple, set)) else str(spec or "").split(",")
+    return {str(x).strip().lower() for x in items if str(x).strip()}
+
+
+def _drop_sidecars(files: list[str], keep) -> list[str]:
+    """Per-track placement: delete the .srt sidecars of languages that should NOT stay
+    as separate files (they were muxed/burned already). Returns the remaining files."""
+    keep = _langs(keep)
+    video = _find_video(files)
+    gone = set()
+    if video:
+        for p in video.parent.glob(glob.escape(video.stem) + ".*.srt"):
+            lang = p.name[len(video.stem):].rsplit(".srt", 1)[0].lstrip(".")
+            if lang.lower() not in keep and _sub_lang_of(p) not in keep:
+                p.unlink(missing_ok=True)
+                gone.add(str(p))
+    return [f for f in files if f not in gone]
 
 
 def parse_pairs(spec) -> list[tuple[str, str]]:
@@ -198,6 +220,8 @@ class Orchestrator:
                 except Exception as e:  # noqa: BLE001 (best-effort post-processing)
                     job.error = f"subtitles failed: {e}"
             _western_sidecars(job.files)   # incl. Arabic made by --ensure-arabic
+            if opts.get("file_langs") is not None:
+                job.files = _drop_sidecars(job.files, opts["file_langs"])
             self.store.save(job)
             job.transition(JobState.COMPLETED)
             self.store.save(job)
@@ -333,7 +357,10 @@ class Orchestrator:
                     subs_mod.merge_files(by_lang[l1], by_lang[l2], dst)
                     added.append(str(dst))
                     merged.append((f"{l1}+{l2}", dst))
-            if opts.get("_self_mux") and not burn_mod.mux_subs(video, [*by_lang.items(), *merged]):
+            soft = _langs(opts.get("soft_langs"))
+            in_video = [(lang, sp) for lang, sp in [*by_lang.items(), *merged]
+                        if not soft or lang in soft]
+            if opts.get("_self_mux") and not burn_mod.mux_subs(video, in_video):
                 raise RuntimeError("could not add the subtitle tracks to the video")
             if not (opts.get("burn") or (opts.get("auto_burn") and whispered)):
                 return None, added
