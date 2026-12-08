@@ -102,3 +102,26 @@ def test_theme_comes_from_cookies(tmp_path, monkeypatch):
     c.cookies.set("tarjim_theme", "<b>")
     page = c.get("/").text
     assert "<script>x" not in page and 'data-theme="system"' in page
+
+
+def test_page_language_from_cookie(tmp_path, monkeypatch):
+    import json
+    import re
+
+    from tarjim.api.page import LANGUAGES
+    from tarjim.i18n import Translator
+    c = _client(tmp_path, monkeypatch, {})
+    assert '<html lang="ar" dir="rtl"' in c.get("/", headers={"X-Tarjim-Token": "t"}).text   # default
+    web_keys = [k for k in Translator("en")._load("en") if k.startswith("web.")]
+    for code, _ in LANGUAGES:
+        assert all(k in Translator(code)._load(code) for k in web_keys), code   # no silent fallback
+        c.cookies.set("tarjim_lang", code)
+        page = c.get("/").text
+        assert f'<html lang="{code}" dir="{"rtl" if code == "ar" else "ltr"}"' in page
+        strings = json.loads(re.search(r'id="i18n">(.*?)</script>', page, re.S)[1])
+        assert strings["web.empty"] == Translator(code).t("web.empty")
+        if code != "ar":   # only the brand, the Arabic preview sample and "العربية" in the menu stay
+            body = page.split("<body>")[1].replace("ترجِم", "").replace("نموذج ترجمة عربية", "").replace("العربية", "")
+            assert not re.search("[؀-ۿ]", body.split('id="i18n"')[0]), code
+    c.cookies.set("tarjim_lang", "xx")
+    assert '<html lang="ar"' in c.get("/").text
