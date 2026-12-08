@@ -398,16 +398,18 @@ def create_app(out_dir: str = ".", token: str | None = None,
             raise HTTPException(400, str(e)) from e
 
     def _annotate(job) -> dict:
-        waiting = job.id in order and job.id not in paused and job.id not in running
-        pos = ([i for i in order if i not in paused].index(job.id) + 1
-               if waiting else None)
+        with sched:   # a consistent view: order can change between the check and .index()
+            waiting = job.id in order and job.id not in paused and job.id not in running
+            pos = ([i for i in order if i not in paused].index(job.id) + 1
+                   if waiting else None)
+            is_paused = job.id in paused
         return {"burning": job.id in burning, "burn_info": burn_info.get(job.id, ""),
-                "paused": job.id in paused,
+                "paused": is_paused,
                 "waiting": waiting, "pos": pos}
 
     def _run_job(job, opts: dict) -> None:
         """Worker body: run the job, throttle-saving progress, then free the slot."""
-        ev = cancels[job.id]
+        ev = cancels.setdefault(job.id, threading.Event())
 
         def _work():
             import time
@@ -599,20 +601,23 @@ def create_app(out_dir: str = ".", token: str | None = None,
     @app.post("/api/jobs/{job_id}/pause")
     def pause_job(job_id: str, request: Request):
         require_auth(request)
-        if job_id not in order and job_id not in running:
-            raise HTTPException(409, "only a queued or running job can be paused")
-        paused.add(job_id)
-        ev = cancels.get(job_id)
-        if job_id in running and ev:   # stop the download; .part is kept for resume
-            holds.add(job_id)
-            ev.set()
+        with sched:
+            if job_id not in order and job_id not in running:
+                raise HTTPException(409, "only a queued or running job can be paused")
+            paused.add(job_id)
+            ev = cancels.get(job_id)
+            if job_id in running and ev:   # stop the download; .part is kept for resume
+                holds.add(job_id)
+                ev.set()
         return {"ok": True}
 
     @app.post("/api/jobs/{job_id}/resume")
     def resume_job(job_id: str, request: Request):
         require_auth(request)
-        paused.discard(job_id)
         with sched:
+            if job_id not in paused:   # only what pause held (not any id, nor a finished job)
+                raise HTTPException(409, "only a paused job can be resumed")
+            paused.discard(job_id)
             if job_id not in order and job_id not in running:
                 order.append(job_id)
         _pump()
