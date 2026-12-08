@@ -50,7 +50,7 @@ def test_srt_langs_with_spaces():
 
 
 def test_sub_file_spec_language(tmp_path):
-    from tarjim.core.orchestrator import load_sub_file
+    from tarjim.core.subtitle_steps import load_sub_file
 
     src = tmp_path / "s.srt"
     src.write_text("1\n00:00:01,000 --> 00:00:02,000\nhi\n", encoding="utf-8")

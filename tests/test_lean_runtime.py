@@ -104,11 +104,13 @@ def test_cancel_during_post_processing_cancels_the_job(tmp_path, monkeypatch):
         def download(self, url, out_dir, opts, on_progress=None, cancel=None):
             return EngineResult(ok=True, files=[str(video)])
 
+    from tarjim.core.subtitle_steps import SubtitleSteps
+
     def fake_subtitles(self, files, opts):
-        assert self._cancel is stop
+        assert self.cancel is stop
         stop.set()                                   # the user cancels mid-burn
         return None, [], ""
-    monkeypatch.setattr(Orchestrator, "_subtitles", fake_subtitles)
+    monkeypatch.setattr(SubtitleSteps, "subtitles", fake_subtitles)
     orch = Orchestrator(Store(":memory:"), out_dir=str(tmp_path), ytdlp=Eng(), http=Eng())
     job = orch.run(orch.add("https://x.com/v"), {"burn": True}, cancel=stop)
     assert job.state == JobState.CANCELED and job.files == [str(video)]

@@ -12,8 +12,9 @@ import tarjim.core.burn as burn
 import tarjim.core.subscriptions as subs_mod
 from tarjim import cli
 from tarjim.core.batch import number_prefix
-from tarjim.core.orchestrator import Orchestrator, needs_self_mux, parse_pairs
+from tarjim.core.orchestrator import Orchestrator
 from tarjim.core.subs import normalize_arabic
+from tarjim.core.subtitle_steps import needs_self_mux, parse_pairs
 from tarjim.engines.base import EngineResult
 from tarjim.engines.ytdlp import YtDlpEngine
 from tarjim.store import Store
