@@ -177,6 +177,9 @@ def test_orchestrator_burn_failure_is_reported(tmp_path, monkeypatch):
         orch = Orchestrator(st, out_dir=str(tmp_path), ytdlp=Eng(), http=Eng())
         job = orch.run(orch.add("https://x.com/v"), {"burn": True, "dual": "ar+en"})
         assert job.state == JobState.COMPLETED and "burning failed" in job.error
+        monkeypatch.setattr(burn, "last_ffmpeg_error", lambda: "Invalid data found")
+        job = orch.run(orch.add("https://x.com/v"), {"burn": True})
+        assert "burning failed (Invalid data found)" in job.error           # ffmpeg's own reason
         assert any(f.endswith(".ar+en.srt") for f in job.files)   # finished steps stay listed
         with pytest.raises(RuntimeError, match="burning failed"):
             orch._burn([video], {})                                # the web re-burn
@@ -365,3 +368,16 @@ def test_hw_bitrate_follows_resolution_and_fps(monkeypatch):
     assert probe("") == 8000 and probe("1920,1080,0/0\n") == 8000   # unreadable -> 8M
     monkeypatch.setattr(burn, "hw_bitrate_k", lambda v: 23000)
     assert burn._encoder_args(18, "videotoolbox", None, "v.mp4")[-1] == "23000k"
+
+
+
+def test_last_ffmpeg_error_is_captured(tmp_path):
+    if not shutil.which("ffmpeg"):
+        pytest.skip("ffmpeg not installed")
+    bad = tmp_path / "bad.mp4"
+    bad.write_bytes(b"not a video")
+    assert burn._ffmpeg("-i", str(bad), str(tmp_path / "o.mp4")) != 0
+    assert "Invalid data" in burn.last_ffmpeg_error()
+    assert burn._ffmpeg("-f", "lavfi", "-i", "color=s=16x16:d=0.1", "-frames:v", "1",
+                        str(tmp_path / "ok.png")) == 0
+    assert burn.last_ffmpeg_error() == ""                                   # reset on success
