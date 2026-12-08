@@ -8,6 +8,7 @@ import json
 import subprocess
 import time
 from collections.abc import Callable
+from pathlib import Path
 
 from ..security import engine_args, guard_url
 from .subscription import Subscription
@@ -84,3 +85,42 @@ class SubscriptionManager:
 
     def check_all(self, download: bool = False) -> dict[str, list[str]]:
         return {s.id: self.check(s, download=download) for s in self.list()}
+
+
+def ytdlp_fetch_subs(url: str, dest, langs: str = "ar.*,en.*", cookies: str | None = None,
+                     auto: bool = True, binary: str = "yt-dlp") -> dict[str, Path]:
+    """Download ONLY the subtitles of ``url`` (no video) as SRT into ``dest``.
+    Returns {lang: path}, Arabic first."""
+    from .orchestrator import _sub_lang_of
+    guard_url(url)
+    flags = [binary, "--skip-download", "--write-subs", "--convert-subs", "srt", "--no-playlist",
+             "--no-warnings", "--ignore-config", "--sub-langs", langs,
+             "-o", str(Path(dest) / "v.%(ext)s")]
+    if auto:
+        flags.append("--write-auto-subs")
+    if cookies:
+        flags += ["--cookies-from-browser", str(cookies)]
+    try:
+        subprocess.run(engine_args(flags, [url]), capture_output=True, text=True, timeout=180)
+    except (OSError, subprocess.SubprocessError):
+        return {}
+    found: dict[str, Path] = {}
+    for p in sorted(Path(dest).glob("v*.srt")):
+        found.setdefault(_sub_lang_of(p), p)
+    return dict(sorted(found.items(), key=lambda kv: kv[0] != "ar"))
+
+
+def ytdlp_media_url(url: str, max_height: int = 720, cookies: str | None = None,
+                    binary: str = "yt-dlp") -> str | None:
+    """A direct (http/https) media URL for one frame grab — no download."""
+    guard_url(url)
+    flags = [binary, "-g", "--no-playlist", "--no-warnings", "--ignore-config",
+             "-f", f"b[height<={max_height}]/bv*[height<={max_height}]/b"]
+    if cookies:
+        flags += ["--cookies-from-browser", str(cookies)]
+    try:
+        out = subprocess.run(engine_args(flags, [url]), capture_output=True, text=True, timeout=120)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    first = (out.stdout or "").strip().splitlines()[:1]
+    return first[0] if first and first[0].startswith(("https://", "http://")) else None

@@ -124,12 +124,27 @@ def to_arabic_digits(text: str) -> str:
     return text.translate(_AR_DIGITS)
 
 
-def normalize_arabic(text: str) -> str:
-    """Display normalization: drop tashkeel/tatweel and unify the hamza-alef forms.
+_HAS_AR = re.compile("[\u0600-\u06FF]")
+_AR_PUNCT = ((re.compile(r"(?<!\d),|,(?!\d)"), "\u060c"), (re.compile(";"), "\u061b"),
+             (re.compile(r"\?"), "\u061f"))
+_SPACE_BEFORE = re.compile("[ \t]+([\u060c\u061b\u061f.!:])")
 
-    Conservative on meaning: ya (ي/ى) and ta-marbuta (ة) are left untouched.
+
+def normalize_arabic(text: str) -> str:
+    """Display normalization: drop tashkeel/tatweel, unify the hamza-alef forms and,
+    on lines that contain Arabic, use Arabic punctuation (، ؛ ؟) without a space before it.
+
+    Conservative on meaning: ya (ي/ى) and ta-marbuta (ة) are left untouched; commas
+    between digits (1,000) and non-Arabic lines are kept as they are.
     """
-    return _HARAKAT.sub("", text).translate(_ALEF)
+    out = []
+    for line in _HARAKAT.sub("", text).translate(_ALEF).split("\n"):
+        if _HAS_AR.search(line):
+            for rx, ar in _AR_PUNCT:
+                line = rx.sub(ar, line)
+            line = re.sub(r"[ \t]{2,}", " ", _SPACE_BEFORE.sub(r"\1", line)).strip()
+        out.append(line)
+    return "\n".join(out)
 
 
 def transform_file(path, *, normalize: bool = False, digits: bool = False) -> bool:

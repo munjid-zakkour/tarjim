@@ -250,7 +250,8 @@ def test_burn_translate_adds_target(tmp_path, monkeypatch):
     orch = _orch_with_video(tmp_path, monkeypatch, [str(video)])
     orch.run(orch.add("https://x.com/v"),
              {"burn": True, "translate": "en", "burn_lang": "en"})
-    assert seen["src"].startswith("tr.en")                       # translated track burned
+    assert seen["src"] == "clip [z9].en.srt"                     # translated track burned
+    assert (tmp_path / "clip [z9].en.srt").exists()              # ...and kept as a sidecar
 
 
 def test_burn_whisper_missing_is_graceful(tmp_path, monkeypatch):

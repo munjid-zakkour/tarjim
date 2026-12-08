@@ -33,7 +33,11 @@ def test_default_template_without_name():
 
 
 def test_get_dry_run_prints_command_without_downloading(monkeypatch):
-    monkeypatch.setattr(cli, "_store", lambda: object())   # dry-run never touches the store
+    class _ReadOnly:  # dry-run only reads defaults; it never writes the store
+        def get_setting(self, key, default=None):
+            return default
+
+    monkeypatch.setattr(cli, "_store", _ReadOnly)
     res = runner.invoke(cli.app, ["get", "https://e.com/v", "-n", "clip", "--dry-run"])
     assert res.exit_code == 0
     assert "yt-dlp" in res.stdout and "https://e.com/v" in res.stdout
@@ -45,7 +49,7 @@ def test_playlist_reverse_then_limit_and_burn(monkeypatch):
     monkeypatch.setattr(subs_mod, "ytdlp_list_entries", lambda _u: entries)
     captured: dict = {}
 
-    def fake_dl(_db, _out, urls, opts=None, max_workers=3):
+    def fake_dl(_db, _out, urls, opts=None, max_workers=3, number_start=None):
         captured["urls"], captured["opts"] = list(urls), opts
         return [{"state": "completed"} for _ in urls]
 
