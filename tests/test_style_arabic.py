@@ -20,7 +20,8 @@ def test_ass_colour_hex_name_and_passthrough():
 
 def test_western_digits_and_normalize():
     assert subs.to_western_digits("٢٠٢٤ و۱۲") == "2024 و12"
-    assert subs.normalize_arabic("أهلاً") == "اهلا"          # alef unified, tashkeel dropped
+    assert subs.normalize_arabic("أهلاً") == "أهلا"          # tashkeel dropped, hamza kept
+    assert subs.normalize_arabic("آمنَ بإيمانٍ") == "آمن بإيمان"   # آمن ≠ امن: never folded
     assert subs.normalize_arabic("الــعــربية") == "العربية"  # tatweel removed
 
 
@@ -29,7 +30,7 @@ def test_transform_file_applies_both(tmp_path):
     p.write_text("1\n00:00:01,000 --> 00:00:02,000\nأهلاً ٢٠٢٤\n", encoding="utf-8")
     assert subs.transform_file(p, normalize=True)
     t = p.read_text(encoding="utf-8")
-    assert "اهلا" in t and "2024" in t and "٢" not in t
+    assert "أهلا 2024" in t and "٢" not in t
 
 
 def test_downloaded_and_generated_subs_get_western_digits(tmp_path):

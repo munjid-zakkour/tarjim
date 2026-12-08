@@ -192,7 +192,7 @@ def get(
     sub_outline: float | None = typer.Option(None, "--sub-outline", "--outline", help="Outline thickness (default 1.6)"),
     shadow: float | None = typer.Option(None, "--shadow", help="Shadow depth (default 0.6)"),
     sub_margin: int | None = typer.Option(None, "--sub-margin", "--margin-v", help="Bottom margin in px (default 24)"),
-    ar_normalize: bool = typer.Option(False, "--ar-normalize", help="Normalize Arabic (tashkeel/tatweel, alef, ، ؛ ؟)"),
+    ar_normalize: bool = typer.Option(False, "--ar-normalize", help="Normalize Arabic (tashkeel/tatweel, ، ؛ ؟; hamza kept)"),
     sub_file: list[str] | None = typer.Option(None, "--sub-file", help="External subtitle [LANG=]PATH_OR_URL (repeatable)"),  # noqa: B008
     translate: str | None = typer.Option(None, "--translate", help="Translate subtitles to LANG offline (argos)"),
     ensure_arabic: bool | None = typer.Option(

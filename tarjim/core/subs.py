@@ -117,7 +117,6 @@ def shift_file(path, offset_sec: float) -> bool:
 
 # Arabic-Indic (٠-٩) and Persian (۰-۹) digits -> 0-9: Tarjim always writes Western digits.
 _WESTERN = str.maketrans("٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹", "01234567890123456789")
-_ALEF = str.maketrans("أإآ", "ااا")
 _HARAKAT = re.compile("[ً-ْٰـ]")  # tashkeel + superscript-alef + tatweel
 
 
@@ -175,14 +174,15 @@ def arabic_punctuation(line: str) -> str:
 
 
 def normalize_arabic(text: str) -> str:
-    """Display normalization: drop tashkeel/tatweel, unify the hamza-alef forms and,
-    on lines that contain Arabic, use Arabic punctuation (، ؛ ؟) without a space before it.
+    """Display normalization: drop tashkeel/tatweel and, on lines that contain Arabic,
+    use Arabic punctuation (، ؛ ؟) without a space before it.
 
-    Conservative on meaning: ya (ي/ى) and ta-marbuta (ة) are left untouched; commas
-    between digits (1,000) and non-Arabic lines are kept as they are.
+    Conservative on meaning: hamza forms (أ إ آ — dropping them is search folding, and a
+    spelling error on screen: آمن ≠ امن), ya (ي/ى) and ta-marbuta (ة) are left untouched;
+    commas between digits (1,000) and non-Arabic lines are kept as they are.
     """
     out = []
-    for line in _HARAKAT.sub("", text).translate(_ALEF).split("\n"):
+    for line in _HARAKAT.sub("", text).split("\n"):
         out.append(arabic_punctuation(line))
     return "\n".join(out)
 
