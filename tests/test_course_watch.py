@@ -77,3 +77,8 @@ def test_course_command_dispatches_each_lecture(tmp_path, monkeypatch):
     assert [u for u, _ in seen] == ["https://e.com/1", "https://e.com/2"]
     assert seen[0][1]["sub_file"] == ["ar=https://e.com/1.ar.vtt"] and seen[0][1]["burn"]
     assert seen[1][1]["burn"] is False                        # plain URL, no subs -> no burn
+
+
+def test_course_lecture_name_names_the_file():
+    assert cli._course_opts({}, {"video": "u", "name": "المحاضرة 01"})["name"] == "المحاضرة 01"
+    assert cli._course_opts({}, {"video": "u", "name": "x", "options": {"name": "y"}})["name"] == "y"

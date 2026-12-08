@@ -199,6 +199,13 @@ You still press Download, because any website could link to that address. It nee
 talks to a loopback address. A red `!` badge means `tarjim web` isn't running. If port 8765 is
 busy, set the printed address in the extension's settings.
 
+## Laravel / Filament panel
+
+[`integrations/laravel`](integrations/laravel/README.md) is a drop-in Laravel + Filament 4/5
+panel (ported from vidsub's): add links in the browser, jobs run on the Laravel queue
+through `tarjim get --json`, with a live status table. `TarjimService` also works on its
+own from any PHP code.
+
 ## Documentation
 
 - [User guide](docs/USER_GUIDE.md) · [Architecture](docs/ARCHITECTURE.md) · [How it was built](docs/HOW_IT_WAS_BUILT.md)
