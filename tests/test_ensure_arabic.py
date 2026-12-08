@@ -26,7 +26,7 @@ def _setup(tmp_path, monkeypatch, sidecars=(), whisper_lang="en", translate_ok=T
         (tmp_path / f"clip [z9].{lang}.srt").write_text(_SRT, encoding="utf-8")
     calls = {"whisper": 0, "translate": []}
 
-    def fake_whisper(media, out_dir, model=None):
+    def fake_whisper(media, out_dir, model=None, lang=None):
         calls["whisper"] += 1
         p = Path(out_dir) / "whisper_out.srt"
         p.write_text(_SRT, encoding="utf-8")

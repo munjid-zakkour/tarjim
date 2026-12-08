@@ -247,9 +247,6 @@ class Orchestrator:
         other captions -> translate (Claude when ANTHROPIC_API_KEY is set, else offline
         Argos); no captions at all -> local Whisper (auto-detect), whose
         original-language transcript is kept too. Returns (new files, warning)."""
-        import shutil
-        import tempfile
-
         from . import subs as subs_mod
         from . import transcribe
         from .translate import base_lang
@@ -268,18 +265,12 @@ class Orchestrator:
         if by_lang:  # English first (best-supported pair), else the first available
             src_lang = next((k for k in by_lang if base_lang(k) == "en"), next(iter(by_lang)))
             src = by_lang[src_lang]
-        else:
-            m = opts.get("whisper_model")  # a ggml .bin path overrides the default model
-            scratch = tempfile.mkdtemp(prefix="tarjim_whisper_")
+        else:   # no captions at all: transcribe (language auto-detected)
             try:
-                srt, src_lang = transcribe.whisper_cpp(
-                    video, scratch, model=m if m and Path(m).expanduser().is_file() else None)
-                src = video.with_name(f"{video.stem}.{src_lang}.srt")
-                shutil.move(str(srt), src)
+                src, src_lang = transcribe.transcribe_beside(
+                    video, video.parent, model=opts.get("whisper_model"))
             except RuntimeError as e:
                 return [], f"no subtitles generated: {e}"
-            finally:
-                shutil.rmtree(scratch, ignore_errors=True)
             added.append(str(src))
         frm = src_lang if src_lang != "und" else "en"
         made, failed = [], []
@@ -319,17 +310,15 @@ class Orchestrator:
                 by_lang[loaded[0]] = loaded[1]
         whispered, created = False, []
         if not by_lang and (opts.get("whisper") or opts.get("auto_burn")):
-            wlang = opts.get("whisper_lang") or "ar"
-            try:
-                from .transcribe import run_transcribe
-                res = run_transcribe(str(video), out_dir=str(video.parent), lang=wlang,
-                                     model=opts.get("whisper_model") or "base")
-                if res.get("ok") and res.get("subtitles"):
-                    by_lang[wlang] = Path(res["subtitles"][0])
-                    whispered = True
-                    created.append(res["subtitles"][0])
+            try:   # whisper.cpp (GPU when available), whisperx fallback; auto language
+                from .transcribe import transcribe_beside
+                srt, wlang = transcribe_beside(video, video.parent, lang=opts.get("whisper_lang"),
+                                               model=opts.get("whisper_model"))
+                by_lang[wlang] = srt
+                whispered = True
+                created.append(str(srt))
             except (RuntimeError, OSError):
-                pass  # whisperx missing / failed -> no generated track
+                pass  # no Whisper tool / failed -> no generated track
         tgt = (opts.get("translate") or "").lower()
         if by_lang and tgt and tgt not in by_lang:  # offline, machine quality; kept as a sidecar
             srcl, srcp = next(iter(by_lang.items()))
