@@ -16,6 +16,7 @@ import functools
 import os
 import subprocess
 import sys
+import threading
 from pathlib import Path
 
 # Amiri (SIL OFL) ships inside the package so burning Arabic works even when no
@@ -106,11 +107,26 @@ def arabic_fonts_installed() -> list[str]:
     return found
 
 
+# Each x264/hw encode already uses every core; running several at once only thrashes
+# CPU and RAM, so burns queue here while downloads keep going in parallel.
+_ENCODE_SLOT = threading.BoundedSemaphore(1)
+
+
+def niced(cmd: list[str]) -> tuple[list[str], dict]:
+    """Run heavy work (encodes, transcription) below normal priority: the same speed on an
+    idle machine, but the user's foreground apps stay responsive. (No preexec_fn: the web
+    server runs jobs in threads.)"""
+    if os.name == "nt":
+        return cmd, {"creationflags": subprocess.BELOW_NORMAL_PRIORITY_CLASS}
+    import shutil
+    nice = shutil.which("nice")
+    return ([nice, "-n", "10", *cmd] if nice else cmd), {}
+
+
 def _ffmpeg(*args: str) -> int:
+    cmd, kw = niced(["ffmpeg", "-nostdin", "-y", "-hide_banner", "-loglevel", "error", *args])
     try:
-        return subprocess.run(
-            ["ffmpeg", "-nostdin", "-y", "-hide_banner", "-loglevel", "error", *args]
-        ).returncode
+        return subprocess.run(cmd, **kw).returncode
     except OSError:
         return 127  # ffmpeg not installed -> treat as a failed run
 
@@ -232,9 +248,10 @@ def burn(video, ass_file, out_path, *, crf: int = 18, hwaccel: str | None = None
     """Burn an ASS subtitle file into the video with full Arabic shaping."""
     bitrate = compute_bitrate_k(video, max_size_mb) if max_size_mb else None
     enc = _encoder_args(crf, hwaccel, bitrate)
-    code = _ffmpeg("-i", str(video), "-vf", ass_filter_expr(ass_file), *enc,
-                   "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "192k",
-                   "-movflags", "+faststart", str(out_path))
+    with _ENCODE_SLOT:   # one re-encode at a time: parallel downloads, serial CPU-heavy burns
+        code = _ffmpeg("-i", str(video), "-vf", ass_filter_expr(ass_file), *enc,
+                       "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "192k",
+                       "-movflags", "+faststart", str(out_path))
     return code == 0 and Path(out_path).exists()
 
 

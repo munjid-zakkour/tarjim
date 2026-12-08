@@ -234,8 +234,15 @@ def create_app(out_dir: str = ".", token: str | None = None,
         require_auth(request)  # EventSource sends the token via ?token=
 
         async def gen():
+            last, idle = None, 0
             while not await request.is_disconnected():
-                yield _events_payload(db_path, _annotate)
+                frame = _events_payload(db_path, _annotate)
+                if frame != last:              # only push changes: the browser re-renders less
+                    last, idle = frame, 0
+                    yield frame
+                elif (idle := idle + 1) >= 15:  # keep-alive comment so proxies keep the stream
+                    idle = 0
+                    yield ": ping\n\n"
                 await asyncio.sleep(1.0)
         return StreamingResponse(gen(), media_type="text/event-stream")
 
