@@ -155,7 +155,7 @@ def western_digits_file(path) -> bool:
     text = decode_sub(raw)
     fixed = to_western_digits(text)
     if fixed.encode("utf-8") != raw:
-        p.write_text(fixed, encoding="utf-8")
+        p.write_bytes(fixed.encode("utf-8"))   # bytes: text mode would turn \r\n into \r\r\n on Windows
     return fixed != text
 
 
