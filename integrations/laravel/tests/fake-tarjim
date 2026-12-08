@@ -1,0 +1,12 @@
+#!/usr/bin/env php
+<?php
+// Stand-in for the tarjim binary: records argv (and a course manifest), answers as told.
+$args = array_slice($argv, 1);
+$rec  = ['argv' => $args];
+if (($args[0] ?? '') === 'course') {
+    $rec['manifest'] = json_decode(file_get_contents($args[1]), true);
+}
+file_put_contents(getenv('FAKE_ARGV_FILE'), json_encode($rec, JSON_UNESCAPED_UNICODE));
+fwrite(STDOUT, (string) getenv('FAKE_STDOUT'));
+fwrite(STDERR, (string) getenv('FAKE_STDERR'));
+exit((int) getenv('FAKE_EXIT'));

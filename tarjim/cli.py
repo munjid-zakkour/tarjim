@@ -640,6 +640,8 @@ def captions(
 def _course_opts(base: dict, lec: dict) -> dict:
     """Merge manifest + per-lecture options and turn a subs map into --sub-file specs."""
     opts = {**base, **(lec.get("options") or {})}
+    if lec.get("name") and not opts.get("name"):   # vidsub manifests name each lecture
+        opts["name"] = str(lec["name"])
     subs = lec.get("subs") or lec.get("subtitles") or {}
     sf = [f"{k}={v}" for k, v in subs.items()] if isinstance(subs, dict) else list(subs)
     if sf:
