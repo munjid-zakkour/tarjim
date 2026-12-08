@@ -45,6 +45,13 @@ jobs:
       - name: Install Tarjim + PyInstaller
         run: python -m pip install --upgrade pip ".[web]" pyinstaller
 
+      # argostranslate hard-requires stanza (-> torch) and spaCy; Tarjim uses MiniSBD instead,
+      # so install its real runtime deps and argostranslate itself without them
+      - name: Install Argos (offline translation, no torch)
+        run: |
+          python -m pip install "ctranslate2>=4,<5" "sentencepiece>=0.2,<0.3" "sacremoses>=0.0.53,<0.2" minisbd packaging
+          python -m pip install --no-deps "argostranslate==1.11.0"
+
       - name: Inno Setup (Windows)
         if: runner.os == 'Windows'
         shell: pwsh

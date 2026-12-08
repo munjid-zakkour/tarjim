@@ -12,11 +12,14 @@ cue still cannot be translated the whole file fails (no half-translated output).
 """
 from __future__ import annotations
 
+import importlib.util
 import json
 import logging
 import os
 import re
+import sys
 import textwrap
+import types
 from concurrent.futures import ThreadPoolExecutor
 
 from .subs import arabic_punctuation, to_western_digits
@@ -151,14 +154,27 @@ def _claude(texts: list[str], src: str, tgt: str, cancel=None) -> list[str | Non
 
 
 # ----------------------------------------------------------------- Argos ----
-def _argos_translator(src: str, tgt: str):
-    """An Argos translation object for src->tgt, installing the language models on
-    first use (directly or pivoting through English). None if impossible."""
+def import_argos():
+    """Argos' (package, translate) modules, or None if it is not installed."""
+    # MiniSBD splits sentences with a small ONNX model: no torch (~700MB), and ~7x faster
+    os.environ.setdefault("ARGOS_CHUNK_TYPE", "MINISBD")
+    # argos imports stanza at module level but MiniSBD never uses it (find_spec raises on our stub)
+    if "stanza" not in sys.modules and importlib.util.find_spec("stanza") is None:
+        sys.modules["stanza"] = types.ModuleType("stanza")
     try:
         import argostranslate.package as ap
         import argostranslate.translate as at
     except ImportError:
         return None
+    return ap, at
+
+
+def _argos_translator(src: str, tgt: str):
+    """An Argos translation object for src->tgt, installing the language models on
+    first use (directly or pivoting through English). None if impossible."""
+    if (mods := import_argos()) is None:
+        return None
+    ap, at = mods
 
     def get():
         try:

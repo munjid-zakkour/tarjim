@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import importlib.util
 import io
 import json
 import os
@@ -159,6 +160,13 @@ def pyinstaller(tools: Path | None, version: str) -> Path:
             "--collect-submodules", "uvicorn", "--collect-submodules", "tarjim",
             "--exclude-module", "textual", "--exclude-module", "tkinter",
             "--osx-bundle-identifier", "io.tarjim.app"]
+    if importlib.util.find_spec("argostranslate"):
+        # offline translation; MiniSBD splits sentences, so stanza/torch/spaCy stay out (~700MB)
+        args += ["--collect-submodules", "argostranslate", "--collect-all", "minisbd",
+                 "--collect-binaries", "ctranslate2", "--collect-binaries", "onnxruntime",
+                 *(x for m in ("torch", "stanza", "spacy", "thinc") for x in ("--exclude-module", m))]
+    else:
+        log("argostranslate not installed: the app will have no offline translation")
     if tools:
         for f in sorted(tools.iterdir()):
             if f.is_file():
