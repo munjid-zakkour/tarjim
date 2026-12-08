@@ -611,7 +611,10 @@ def create_app(out_dir: str = ".", token: str | None = None,
     def fonts(request: Request):
         require_auth(request)
         names = ([burn_mod.BUNDLED_FONT] if burn_mod.BUNDLED_FONTS_DIR.is_dir() else [])
-        return {"fonts": list(dict.fromkeys(names + burn_mod.arabic_fonts_installed()))}
+        stems = burn_mod._font_stems()
+        return {"fonts": list(dict.fromkeys(names + burn_mod.fonts_installed(burn_mod.ARABIC_FONTS, stems))),
+                "latin": burn_mod.fonts_installed(burn_mod.LATIN_FONTS, stems),
+                "popular": list(burn_mod.GOOGLE_ARABIC_FONTS)}   # free; shown even when missing
 
     @app.post("/api/jobs/{job_id}/cancel")
     def cancel_job(job_id: str, request: Request):

@@ -48,9 +48,26 @@ HWENC = {
 }
 
 
-# Arabic-capable fonts worth looking for (burning needs one with Arabic glyphs).
-ARABIC_FONTS = ("Amiri", "Cairo", "Tajawal", "Noto Naskh Arabic", "Noto Sans Arabic",
-                "Geeza Pro", "Scheherazade", "Noto Kufi Arabic")
+# Popular Arabic-capable fonts worth looking for (burning needs one with Arabic glyphs):
+# free Google Fonts first (what `tarjim fonts` recommends), then the ones macOS and
+# Windows ship.
+GOOGLE_ARABIC_FONTS = ("Amiri", "Cairo", "Tajawal", "Almarai", "IBM Plex Sans Arabic",
+                       "Noto Naskh Arabic", "Noto Sans Arabic", "Noto Kufi Arabic", "Readex Pro",
+                       "Scheherazade", "Lateef", "Changa", "El Messiri", "Reem Kufi",
+                       "Markazi Text", "Harmattan", "Mada", "Vazirmatn", "Lalezar")
+ARABIC_FONTS = GOOGLE_ARABIC_FONTS + (
+    "Geeza Pro", "SF Arabic", "Al Nile", "Al Bayan", "Baghdad", "Damascus", "Diwan Kufi",
+    "Diwan Thuluth", "Farah", "KufiStandardGK", "Mishafi", "Muna", "Nadeem", "Sana", "Waseem",
+    "Traditional Arabic", "Simplified Arabic", "Sakkal Majalla", "Arabic Typesetting",
+    "Segoe UI", "Tahoma")
+# Latin fonts for the English line of a two-language burn.
+LATIN_FONTS = ("Arial", "Helvetica", "Helvetica Neue", "Verdana", "Georgia", "Times New Roman",
+               "Trebuchet MS", "Roboto", "Open Sans")
+# Windows names some font files differently from the family.
+_FILE_STEMS = {"Traditional Arabic": ("trado",), "Simplified Arabic": ("simpo",),
+               "Sakkal Majalla": ("majalla",), "Arabic Typesetting": ("arabtype",),
+               "Segoe UI": ("segoeui",), "Times New Roman": ("timesnewroman", "times"),
+               "Trebuchet MS": ("trebuc",), "Verdana": ("verdana",)}
 
 _NAMED_COLOURS = {"white": "FFFFFF", "black": "000000", "yellow": "FFFF00", "red": "FF0000",
                   "green": "00C853", "blue": "2979FF", "cyan": "00E5FF", "orange": "FF9100"}
@@ -124,23 +141,36 @@ def _font_dirs() -> list[Path]:
             Path("/usr/share/fonts"), Path("/usr/local/share/fonts")]
 
 
-def arabic_fonts_installed() -> list[str]:
-    """Names from ARABIC_FONTS whose font file is present on this system."""
-    wanted = {f.lower().replace(" ", ""): f for f in ARABIC_FONTS}
-    found: list[str] = []
+def _font_stems() -> set[str]:
+    """Lower-case, space-free stems of the font files on this system."""
+    stems: set[str] = set()
     for d in _font_dirs():
         if not d.exists():
             continue
         try:
-            for f in d.rglob("*"):
-                if f.suffix.lower() in (".ttf", ".otf", ".ttc"):
-                    stem = f.stem.lower().replace(" ", "")
-                    for key, name in wanted.items():
-                        if key in stem and name not in found:
-                            found.append(name)
+            stems.update(f.stem.lower().replace(" ", "") for f in d.rglob("*")
+                         if f.suffix.lower() in (".ttf", ".otf", ".ttc"))
         except OSError:
             continue
-    return found
+    return stems
+
+
+def fonts_installed(names, stems: set[str] | None = None) -> list[str]:
+    """The ``names`` whose font file is on this system, in the order given. A file counts
+    when its stem starts with the name (Cairo-Regular, GeezaPro), so "Sana" doesn't match
+    NotoSansAnatolian."""
+    stems = _font_stems() if stems is None else stems
+    out = []
+    for name in names:
+        keys = _FILE_STEMS.get(name, ()) + (name.lower().replace(" ", ""),)
+        if any(s.startswith(k) for s in stems for k in keys):
+            out.append(name)
+    return out
+
+
+def arabic_fonts_installed() -> list[str]:
+    """Names from ARABIC_FONTS whose font file is present on this system."""
+    return fonts_installed(ARABIC_FONTS)
 
 
 # Each x264/hw encode already uses every core; running several at once only thrashes
