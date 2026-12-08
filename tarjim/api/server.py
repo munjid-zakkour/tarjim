@@ -34,13 +34,40 @@ def _list_srts(job) -> dict[str, Path]:
     """The completed job's .srt sidecars, by filename (next to the video)."""
     video = _find_video(job.files)
     if video:
-        return {s.name: s for s in sorted(video.parent.glob(glob.escape(video.stem) + "*.srt"))
+        return {s.name: s for s in sorted(video.parent.glob(glob.escape(video.stem) + ".*.srt"))
                 if s.exists()}
     return {Path(f).name: Path(f) for f in job.files
             if f.endswith(".srt") and Path(f).exists()}
 
 
 _LANGS = re.compile(r"[A-Za-z0-9][A-Za-z0-9_\-]*(,[A-Za-z0-9][A-Za-z0-9_\-]*)*")  # never "-x"
+
+
+_PLACES = {"soft", "file", "both", "burn"}
+
+
+def _place_tracks(tracks: list, opts: dict) -> None:
+    """Per-track placement from the picker: soft (inside the video, can be hidden),
+    file (.srt next to it), both, or burn (into the picture; first two = bottom+top)."""
+    ok = [t for t in tracks if isinstance(t, dict) and t.get("place") in _PLACES
+          and _LANGS.fullmatch(str(t.get("lang") or ""))]
+    if not ok:
+        return
+    langs = [str(t["lang"]) for t in ok]
+    opts.update(subtitles=True, sub_langs=",".join(langs))
+    if any(t.get("auto") for t in ok):
+        opts["auto_subs"] = True
+    soft = [str(t["lang"]) for t in ok if t["place"] in ("soft", "both")]
+    if soft:
+        opts.update(embed_subs=True, soft_langs=soft)
+    opts["file_langs"] = [str(t["lang"]) for t in ok if t["place"] in ("file", "both")]
+    burn = [str(t["lang"]) for t in ok if t["place"] == "burn"][:2]
+    if burn:
+        opts["burn"] = True
+        if len(burn) == 2:
+            opts["dual_burn"] = "+".join(burn)
+        else:
+            opts["burn_lang"] = burn[0]
 
 
 def _opts_from(data: dict) -> dict:
@@ -54,8 +81,11 @@ def _opts_from(data: dict) -> dict:
         opts["ensure_arabic"] = data["ensure_arabic"] is True
     if data.get("embed_subs"):
         opts["subtitles"] = opts["embed_subs"] = True
+    tracks = data.get("tracks")
+    if isinstance(tracks, list) and tracks:
+        _place_tracks(tracks[:50], opts)
     langs = str(data.get("sub_langs") or "")
-    if langs and len(langs) <= 200 and _LANGS.fullmatch(langs):  # picked in the track list
+    if "sub_langs" not in opts and langs and len(langs) <= 200 and _LANGS.fullmatch(langs):
         opts["subtitles"], opts["sub_langs"] = True, langs
         if data.get("auto_subs"):
             opts["auto_subs"] = True

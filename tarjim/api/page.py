@@ -37,10 +37,12 @@ h1{font-family:"Hoefler Text",Georgia,serif;font-size:30px;font-weight:600}
 .sel{grid-column:1 / -1}
 .subs{margin:0 16px 14px;border:1px solid var(--line);border-radius:10px;padding:10px 12px}
 .subs h4{margin:0 0 8px;font-size:12px;color:var(--muted);font-weight:500}
-.subs .rows{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:6px 14px;
+.subs .rows{display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:6px 14px;
  max-height:190px;overflow:auto}
 .subs label{display:flex;align-items:center;gap:7px;font-size:13px}
-.subs input{accent-color:var(--accent)}
+.subs select{background:var(--bg);border:1px solid var(--line);border-radius:7px;color:var(--text);
+ font-size:12px;padding:3px 4px;max-width:150px}
+.subs select.on{border-color:var(--accent);color:var(--accent2)}
 .subs .k{font-size:11px;color:var(--muted)}
 .style-row .controls{display:flex;gap:8px;margin-inline-start:auto;align-items:center}
 .style-row input[type=number]{width:60px;background:var(--bg);border:1px solid var(--line);
@@ -178,7 +180,7 @@ def render_index(token: str, ensure_arabic: bool = False) -> str:
       </label>
     </div>
     <div class="subs" id="subs" hidden>
-      <h4>الترجمات المتاحة — اختر ما تريد تنزيله · Available subtitles — pick what to download</h4>
+      <h4>الترجمات المتاحة — اختر مكان كل ترجمة · Available subtitles — choose where each one goes</h4>
       <div class="rows" id="subrows"></div>
     </div>
     <div class="preview"><b id="pv">نموذج ترجمة عربية · 123</b></div>
@@ -285,11 +287,9 @@ function collectOpts(url){
   if($('thumb').checked) o.thumbnail = true;
   if($('arnorm').checked) o.ar_normalize = true;
   if($('quality').value) o.max_height = parseInt($('quality').value, 10);
-  const picked = [...document.querySelectorAll('#subrows input:checked')];
-  if(picked.length){
-    o.sub_langs = picked.map(c=>c.value).join(',');
-    if(picked.some(c=>c.dataset.auto==='1')) o.auto_subs = true;
-  }
+  const picked = [...document.querySelectorAll('#subrows select')].filter(s=>s.value);
+  if(picked.length)
+    o.tracks = picked.map(s=>({lang:s.dataset.lang, auto:s.dataset.auto==='1', place:s.value}));
   if($('color').value.toLowerCase() !== '#ffffff') o.sub_color = $('color').value;
   if($('size').value) o.sub_size = parseInt($('size').value, 10);
   if($('outline').value) o.sub_outline = parseFloat($('outline').value);
@@ -342,6 +342,8 @@ $('probe').onclick = async ()=>{
 };
 // subtitle tracks the video offers (names come from the site -> textContent only)
 const KIND = {up:'مرفوعة · uploaded', auto:'تلقائية · auto', tr:'مترجمة آليًا · machine'};
+const PLACES = [['', '— لا · skip'], ['soft', 'داخل الفيديو · in video'], ['file', 'ملف منفصل · .srt file'],
+                ['both', 'داخل + ملف · in video + file'], ['burn', 'محروقة · burned in']];
 function renderSubs(tracks){
   const box = $('subs'), rows = $('subrows'); rows.replaceChildren();
   box.hidden = false;
@@ -351,8 +353,10 @@ function renderSubs(tracks){
     rows.appendChild(e); return;
   }
   for(const t of tracks){
-    const l = document.createElement('label'), c = document.createElement('input');
-    c.type = 'checkbox'; c.value = t.lang; c.dataset.auto = t.auto ? '1' : '0';
+    const l = document.createElement('label'), c = document.createElement('select');
+    c.dataset.lang = t.lang; c.dataset.auto = t.auto ? '1' : '0';
+    for(const [v, txt] of PLACES){ const op = document.createElement('option'); op.value = v; op.textContent = txt; c.appendChild(op); }
+    c.onchange = ()=> c.classList.toggle('on', !!c.value);
     const n = document.createElement('span'); n.textContent = t.name + ' (' + t.lang + ')';
     const k = document.createElement('span'); k.className = 'k';
     k.textContent = t.translated ? KIND.tr : t.auto ? KIND.auto : KIND.up;
