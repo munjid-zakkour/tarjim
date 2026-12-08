@@ -11,6 +11,7 @@ _CSS = """
 *{box-sizing:border-box;margin:0;padding:0}
 body{font-family:-apple-system,"Segoe UI",system-ui,sans-serif;background:var(--bg);color:var(--text);
  padding:32px;line-height:1.5;min-height:100vh}
+[hidden]{display:none!important}   /* `hidden` must win over display:grid/flex rules */
 .wrap{max-width:760px;margin:0 auto}
 header{display:flex;align-items:center;gap:14px;margin-bottom:6px}
 .mono{width:46px;height:46px;border-radius:11px;background:var(--accent);display:grid;place-items:center}
@@ -35,6 +36,23 @@ h1{font-family:"Hoefler Text",Georgia,serif;font-size:30px;font-weight:600}
 .grid select{background:var(--bg);border:1px solid var(--line);border-radius:8px;color:var(--text);
  padding:5px 8px;font-size:13px;margin-inline-start:auto}
 .sel{grid-column:1 / -1}
+.grid input[type=text],.grid input[type=number],.multi textarea,.kind select{background:var(--bg);
+ border:1px solid var(--line);border-radius:8px;color:var(--text);padding:6px 8px;font:inherit;font-size:13px}
+.grid input[type=number]{width:80px}
+.grid .sel input[type=text]{flex:1;min-width:0}
+.multi{margin-bottom:14px;display:grid;gap:8px}
+.multi textarea{width:100%;min-height:110px;box-sizing:border-box;direction:ltr;font-family:ui-monospace,monospace}
+.multi .row{display:flex;gap:14px;align-items:center;flex-wrap:wrap;font-size:13px;color:var(--muted)}
+.kind select{height:100%}
+.card{margin:0 16px 16px;text-align:center}
+.card img{max-width:100%;border-radius:10px;border:1px solid var(--line)}
+.multi input[type=number]{width:70px;background:var(--bg);border:1px solid var(--line);border-radius:8px;
+ color:var(--text);padding:5px 8px}
+.grid input[type=color]{width:36px;height:30px;border:1px solid var(--line);border-radius:8px;
+ background:var(--bg);padding:2px}
+#cardbtn{background:var(--bg);border:1px solid var(--accent);color:var(--accent2);border-radius:8px;
+ padding:7px 14px;cursor:pointer;font:inherit;font-size:13px}
+#cardbtn:disabled{opacity:.5}
 .subs{margin:0 16px 14px;border:1px solid var(--line);border-radius:10px;padding:10px 12px}
 .subs h4{margin:0 0 8px;font-size:12px;color:var(--muted);font-weight:500}
 .subs .rows{display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:6px 14px;
@@ -138,8 +156,23 @@ def render_index(token: str, ensure_arabic: bool = False) -> str:
   <header><div class="mono">{_MARK}</div><h1>Tarjim&nbsp;<span style="font-family:'Geeza Pro'">ترجِم</span></h1></header>
   <p class="tag">نزّل الفيديو مع ترجماته — بإتقان · Download video with subtitles</p>
   <div class="bar">
+    <span class="kind"><select id="kind" title="نوع المهمة · Job type">
+      <option value="single">فيديو · Video</option>
+      <option value="playlist">قائمة تشغيل · Playlist</option>
+      <option value="batch">دفعة روابط · Batch</option>
+      <option value="course">دورة (JSON) · Course</option>
+    </select></span>
     <input id="url" type="text" placeholder="ألصق رابط فيديو… / Paste a URL…" dir="ltr">
     <button id="go">تنزيل</button>
+  </div>
+  <div class="multi" id="multi" hidden>
+    <textarea id="multitext" placeholder="https://…&#10;https://…"></textarea>
+    <div class="row">
+      <span id="plrow"><label>الحدّ · Limit <input id="limit" type="number" min="1" max="500"></label>
+        <label><input id="reverse" type="checkbox"> عكس الترتيب · Reverse</label></span>
+      <label><input id="number" type="checkbox"> ترقيم الملفات (01 - …) · Number files</label>
+      <label>يبدأ من · Start <input id="startnum" type="number" min="0" value="1"></label>
+    </div>
   </div>
   <details class="adv">
     <summary>خيارات · Options</summary>
@@ -187,6 +220,49 @@ def render_index(token: str, ensure_arabic: bool = False) -> str:
       <div class="rows" id="subrows"></div>
     </div>
     <div class="preview"><b id="pv">نموذج ترجمة عربية · 123</b></div>
+  </details>
+  <details class="adv">
+    <summary>متقدّم · Advanced</summary>
+    <div class="grid">
+      <label class="sel">إعداد جاهز · Preset
+        <select id="preset">
+          <option value="">بلا · None</option>
+          <option value="archive">archive — أعلى جودة</option>
+          <option value="share">share — 1080p</option>
+          <option value="social">social — محروقة</option>
+          <option value="whatsapp">whatsapp — ≤64MB</option>
+          <option value="study">study — مسار + محروقة</option>
+          <option value="coursera">coursera — محاضرات ar+en</option>
+        </select>
+      </label>
+      <label><input id="whisper" type="checkbox"> بلا ترجمة؟ Whisper ثم حرق · None? Whisper + burn</label>
+      <label><input id="clean" type="checkbox"> تنظيف الترجمة · Clean subtitles</label>
+      <label><input id="hw" type="checkbox"> ترميز بالعتاد · Hardware encode</label>
+      <label><input id="archive" type="checkbox"> تخطّي ما نُزّل سابقًا · Skip downloaded</label>
+      <label class="sel">مسارات ثنائية مدمجة · Merged dual tracks
+        <input id="dual" type="text" maxlength="40" placeholder="ar+en,ar+fr" dir="ltr" autocomplete="off"></label>
+      <label>CRF <input id="crf" type="number" min="0" max="51" placeholder="18"></label>
+      <label>الحجم الأقصى MB · Max size <input id="maxsize" type="number" min="1" placeholder="64"></label>
+      <label>مقطع · Clip <input id="clip" type="text" maxlength="40" placeholder="0:30-1:45" dir="ltr"></label>
+      <label>إزاحة الترجمة (ث) · Offset s <input id="offset" type="number" step="0.1" placeholder="0"></label>
+      <label class="sel">SponsorBlock
+        <select id="sponsor">
+          <option value="">بلا · Off</option>
+          <option value="mark">تعليم المقاطع · Mark chapters</option>
+          <option value="remove">حذف المقاطع · Remove segments</option>
+        </select>
+      </label>
+      <label class="sel">اسم الملف · File name
+        <input id="fname" type="text" maxlength="200" placeholder="%(title)s" autocomplete="off"></label>
+      <label class="sel">الخط · Font
+        <input id="font" type="text" maxlength="64" list="fontlist" placeholder="Amiri" autocomplete="off">
+        <datalist id="fontlist"></datalist></label>
+      <label>لون الحدّ · Outline colour <input id="ocolor" type="color" value="#000000"></label>
+      <label>الظل · Shadow <input id="shadow" type="number" min="0" max="10" step="0.5" placeholder="0"></label>
+      <label>حجم السطر العلوي · Top line size <input id="topsize" type="number" min="8" max="200" placeholder="22"></label>
+      <label class="sel"><button type="button" id="cardbtn">معاينة التنسيق · Style card</button></label>
+    </div>
+    <div class="card"><img id="card" alt="" hidden></div>
   </details>
   <div id="jobs"><div class="empty">لا تنزيلات بعد · No downloads yet</div></div>
 </div>
@@ -298,8 +374,62 @@ function collectOpts(url){
   if($('size').value) o.sub_size = parseInt($('size').value, 10);
   if($('outline').value) o.sub_outline = parseFloat($('outline').value);
   if($('margin').value) o.sub_margin = parseInt($('margin').value, 10);
+  const v = (id)=> $(id).value.trim();
+  if(v('preset')) o.preset = v('preset');
+  if($('whisper').checked) o.whisper = true;
+  if($('clean').checked) o.clean_subs = true;
+  if($('hw').checked) o.hw = true;
+  if($('archive').checked) o.archive = true;
+  if(v('dual')) o.dual = v('dual');
+  if(v('crf')) o.crf = parseInt(v('crf'), 10);
+  if(v('maxsize')) o.max_size = parseFloat(v('maxsize'));
+  if(v('clip')) o.clip = v('clip');
+  if(v('offset')) o.sub_offset = parseFloat(v('offset'));
+  if(v('sponsor')) o.sponsorblock = v('sponsor');
+  if(v('fname')) o.name = v('fname');
+  Object.assign(o, styleExtra());
+  const k = $('kind').value;
+  if(k !== 'single'){
+    o.kind = k;
+    if(k !== 'playlist') o.text = $('multitext').value;
+    if(k === 'playlist'){ if(v('limit')) o.limit = parseInt(v('limit'),10); if($('reverse').checked) o.reverse = true; }
+    if($('number').checked){ o.number = true; o.start_number = parseInt(v('startnum')||'1',10); }
+  }
   return o;
 }
+function styleExtra(){
+  const o = {};
+  if($('font').value.trim()) o.sub_font = $('font').value.trim();
+  if($('ocolor').value.toLowerCase() !== '#000000') o.sub_outline_color = $('ocolor').value;
+  if($('shadow').value) o.sub_shadow = parseFloat($('shadow').value);
+  if($('topsize').value) o.sub_size_top = parseInt($('topsize').value, 10);
+  return o;
+}
+// job type: playlist uses the URL box; batch/course paste a list / JSON manifest
+function syncKind(){
+  const k = $('kind').value, multi = k === 'batch' || k === 'course';
+  $('multi').hidden = k === 'single';
+  $('multitext').hidden = !multi;
+  $('plrow').hidden = k !== 'playlist';
+  $('url').hidden = multi;
+  $('multitext').placeholder = k === 'course'
+    ? '{"lectures":[{"video":"https://…","subs":{"ar":"https://…/ar.srt"}}]}' : 'https://…\nhttps://…';
+}
+$('kind').onchange = syncKind; syncKind();
+// server-rendered style card: the real libass/Amiri burn, not a CSS imitation
+$('cardbtn').onclick = async ()=>{
+  const b = $('cardbtn'); b.disabled = true;
+  try{
+    const o = collectOpts('');
+    const d = await jpost('/api/stylecard', {...o, dual: !!(o.dual || o.dual_burn)});
+    if(d && d.png){ $('card').src = d.png; $('card').hidden = false; }
+  }catch(e){}
+  finally{ b.disabled = false; }
+};
+jget('/api/fonts').then(d=>{
+  const dl = $('fontlist');
+  for(const f of (d && d.fonts) || []){ const o = document.createElement('option'); o.value = f; dl.appendChild(o); }
+}).catch(()=>{});
 
 function updatePreview(){
   const pv = $('pv');
@@ -317,11 +447,20 @@ function updatePreview(){
 updatePreview();
 
 $('go').onclick = async ()=>{
-  const url = $('url').value.trim(); if(!url) return;
-  $('go').disabled = true;
-  try{ await jpost('/api/jobs', collectOpts(url)); $('url').value=''; }
-  catch(e){}
-  finally{ $('go').disabled = false; }
+  const k = $('kind').value, url = $('url').value.trim();
+  if((k === 'single' || k === 'playlist') ? !url : !$('multitext').value.trim()) return;
+  const b = $('go'), was = b.textContent; b.disabled = true;
+  try{
+    const d = await jpost('/api/jobs', collectOpts(url));
+    if(k !== 'single'){
+      b.textContent = d && d.queued != null
+        ? `${d.queued} ✓` + (d.errors && d.errors.length ? ` · ${d.errors.length} ✗` : '')
+        : 'تعذّر · failed';
+      if(d && d.queued) $('multitext').value = '';
+    }
+    $('url').value = '';
+  }catch(e){}
+  finally{ b.disabled = false; if(k !== 'single') setTimeout(()=>{ b.textContent = was; }, 3000); }
   tick();
 };
 $('url').addEventListener('keydown', e=>{ if(e.key==='Enter') $('go').click(); });
