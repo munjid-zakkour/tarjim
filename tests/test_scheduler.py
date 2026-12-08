@@ -67,12 +67,54 @@ def test_pause_and_resume_a_queued_job(tmp_path, monkeypatch):
     assert _jobs(c)["https://x.com/b"]["waiting"]          # back in line
 
 
-def test_pause_running_job_signals_cancel_and_holds(tmp_path, monkeypatch):
-    c, server = _client(tmp_path, monkeypatch, cap=1)
-    aid = _add(c, "https://x.com/a")                       # running (worker is a no-op)
-    assert c.post(f"/api/jobs/{aid}/pause", headers=H).json() == {"ok": True}
-    assert _jobs(c)["https://x.com/a"]["paused"]
-    assert server  # the download was signalled to stop (holds + cancel event); .part kept for resume
+def test_pause_then_resume_a_running_job_finishes_it(tmp_path, monkeypatch):
+    """Real worker threads: pausing stops the download (held as queued), and resuming
+    runs it again to completion: the pause's stop signal must not cancel the new run."""
+    pytest.importorskip("fastapi")
+    import time
+
+    from fastapi.testclient import TestClient
+
+    import tarjim.api.server as server
+    from tarjim.core.job import JobState
+
+    started = []
+
+    def fake_run(self, job, opts, on_progress=None, cancel=None):
+        started.append(cancel.is_set())
+        for s in (JobState.PROBING, JobState.READY, JobState.DOWNLOADING):
+            job.transition(s)
+        self.store.save(job)
+        for _ in range(100):                     # "downloading" until stopped (or 2 s)
+            if cancel.is_set():
+                job.transition(JobState.CANCELED)
+                break
+            time.sleep(0.02)
+        else:
+            job.transition(JobState.POSTPROCESSING)
+            job.transition(JobState.COMPLETED)
+        self.store.save(job)
+        return job
+
+    monkeypatch.setattr(server.Orchestrator, "run", fake_run)
+    c = TestClient(server.create_app(out_dir=str(tmp_path), token="t", db_path=tmp_path / "t.db"),
+                   base_url="http://127.0.0.1:8770")
+
+    def wait(pred):
+        for _ in range(250):
+            if pred(_jobs(c)["https://x.com/a"]):
+                return True
+            time.sleep(0.02)
+        return False
+
+    _add(c, "https://x.com/a")
+    aid = c.get("/api/jobs", headers=H).json()["jobs"][0]["id"]
+    assert wait(lambda j: j["state"] == "downloading")
+    c.post(f"/api/jobs/{aid}/pause", headers=H)
+    assert wait(lambda j: j["state"] == "queued" and j["paused"])   # held, not canceled
+    c.post(f"/api/jobs/{aid}/resume", headers=H)
+    assert wait(lambda j: j["state"] == "completed")
+    assert started == [False, False]          # the resumed run starts with a clear signal
 
 
 def test_page_has_scheduler_buttons(tmp_path, monkeypatch):
