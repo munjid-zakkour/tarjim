@@ -42,7 +42,7 @@ def sanitize_filename(name: object, fallback: str = "video", max_len: int = MAX_
     name = _ILLEGAL.sub("_", name)               # 3) remove separators/illegal/control
     name = name.replace("..", "_")               # 4) defuse traversal tokens
     name = re.sub(r"\s+", " ", name).strip()     # 5) collapse whitespace
-    name = name.strip(" .")                      # 6) no leading/trailing dot or space
+    name = name.lstrip(" .-").rstrip(" .")       # 6) no leading dot/space/'-' (option-like), no trailing dot/space
 
     if not name or name in {".", ".."}:
         return fallback

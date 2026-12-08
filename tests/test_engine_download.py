@@ -162,6 +162,58 @@ def test_http_extensionless_link_gets_real_extension(tmp_path):
     finally:
         httpd.shutdown()
 
+def test_http_resume_ignored_still_reaches_100(tmp_path):
+    """A server that ignores Range sends the whole file: progress must count from 0 again."""
+    srv = tmp_path / "srv"
+    srv.mkdir()
+    (srv / "clip.mp4").write_bytes(b"x" * 50_000)
+    out = tmp_path / "out"
+    out.mkdir()
+    (out / "clip.mp4.part").write_bytes(b"x" * 20_000)
+    httpd, port = _serve(srv)
+    try:
+        pct = []
+        res = HttpEngine().download(f"http://127.0.0.1:{port}/clip.mp4", str(out), {},
+                                    on_progress=lambda e: pct.append(e.percent))
+        assert res.ok and Path(res.files[0]).stat().st_size == 50_000 and pct[-1] == 100.0
+    finally:
+        httpd.shutdown()
+
+
+class _Redirect(http.server.BaseHTTPRequestHandler):
+    seen: list = []
+
+    def do_GET(self):
+        _Redirect.seen.append(self.path)
+        if self.path.endswith("/go"):
+            self.send_response(302)
+            self.send_header("Location", "ftp://127.0.0.1/x.mp4")
+            self.end_headers()
+            return
+        self.send_response(200)
+        self.send_header("Content-Length", "3")
+        self.end_headers()
+        self.wfile.write(b"abc")
+
+    def log_message(self, *a):
+        pass
+
+
+def test_http_redirect_hops_are_guarded_and_proxy_is_used(tmp_path):
+    httpd = socketserver.TCPServer(("127.0.0.1", 0), _Redirect)
+    port = httpd.server_address[1]
+    threading.Thread(target=httpd.serve_forever, daemon=True).start()
+    try:
+        res = HttpEngine().download(f"http://127.0.0.1:{port}/go", str(tmp_path), {})
+        assert not res.ok and "scheme" in res.error and not list(tmp_path.glob("go*"))
+        _Redirect.seen.clear()        # the same server acting as the proxy for another host
+        res = HttpEngine().download("http://media.example/v.mp4", str(tmp_path),
+                                    {"proxy": f"http://127.0.0.1:{port}"})
+        assert res.ok and _Redirect.seen == ["http://media.example/v.mp4"]
+    finally:
+        httpd.shutdown()
+
+
 def test_http_rejects_unsafe_url(tmp_path):
     res = HttpEngine().download("-x--evil", str(tmp_path), {})
     assert not res.ok and "unsafe" in res.error
