@@ -22,7 +22,8 @@ def test_build_prints_title_and_copies_thumb_outside_out_dir():
     argv, _ = ymod.YtDlpEngine()._build("https://e.com/v", "/tmp/out", {"_thumb": "/data/thumbs/abc"})
     assert "before_dl:TARJIM-TITLE %(title)s" in argv and "--no-quiet" in argv
     assert "--write-thumbnail" in argv
-    assert "thumbnail:/data/thumbs" in argv and "thumbnail:abc.%(ext)s" in argv
+    from pathlib import Path
+    assert f"thumbnail:{Path('/data/thumbs')}" in argv and "thumbnail:abc.%(ext)s" in argv
     plain, _ = ymod.YtDlpEngine()._build("https://e.com/v", "/tmp/out", {})
     assert "--write-thumbnail" not in plain     # no copy unless the caller asks for one
 
