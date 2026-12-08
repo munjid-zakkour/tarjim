@@ -613,7 +613,7 @@ def create_app(out_dir: str = ".", token: str | None = None,
     @app.get("/api/fonts")
     def fonts(request: Request):
         require_auth(request)
-        names = ([burn_mod.BUNDLED_FONT] if burn_mod.BUNDLED_FONTS_DIR.is_dir() else [])
+        names = list(burn_mod.BUNDLED_FONTS) if burn_mod.BUNDLED_FONTS_DIR.is_dir() else []
         stems = burn_mod._font_stems()
         return {"fonts": list(dict.fromkeys(names + burn_mod.fonts_installed(burn_mod.ARABIC_FONTS, stems))),
                 "latin": burn_mod.fonts_installed(burn_mod.LATIN_FONTS, stems),

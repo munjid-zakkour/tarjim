@@ -396,9 +396,9 @@ def doctor():
         typer.echo(f"  {mark} ffmpeg libass (subtitle burning)")
         fonts = _burn.arabic_fonts_installed()
         bundled = _burn.BUNDLED_FONTS_DIR.is_dir()
-        shown = [*(f for f in fonts if f != _burn.BUNDLED_FONT)]
+        shown = [*(f for f in fonts if f not in _burn.BUNDLED_FONTS)]
         if bundled:
-            shown.insert(0, f"{_burn.BUNDLED_FONT} (bundled)")
+            shown[:0] = [f"{f} (bundled)" for f in _burn.BUNDLED_FONTS]
         mark = typer.style("✓", fg="green") if shown else typer.style("–", fg="yellow")
         label = ", ".join(shown[:4]) if shown else "none found — burned Arabic may show □□□"
         typer.echo(f"  {mark} Arabic fonts: {label}")
@@ -917,9 +917,9 @@ def fonts():
     """Arabic-capable fonts available for burning (and where to get more)."""
     from .core import burn as burn_mod
     installed = burn_mod.arabic_fonts_installed()
-    typer.echo(f"  bundled: {burn_mod.BUNDLED_FONT} (always available)")
+    typer.echo(f"  bundled: {', '.join(burn_mod.BUNDLED_FONTS)} (always available)")
     typer.echo("  installed: " + (", ".join(installed) if installed else "(none found)"))
-    typer.echo("  recommended: Amiri (Naskh), Cairo (modern), Tajawal, Noto Naskh Arabic — "
+    typer.echo("  more: Almarai, IBM Plex Sans Arabic, Noto Naskh Arabic, Readex Pro — "
                "https://fonts.google.com (use with --font NAME)")
 
 
