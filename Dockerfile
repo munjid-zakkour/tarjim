@@ -13,9 +13,10 @@ WORKDIR /app
 COPY . /app
 RUN pip install --no-cache-dir ".[web]" yt-dlp
 
-ENV TARJIM_DOWNLOADS=/downloads
 RUN mkdir -p /downloads && chown tarjim:tarjim /downloads
 VOLUME ["/downloads"]
+# `-o` defaults to the current directory: files land in the volume without passing it.
+WORKDIR /downloads
 
 USER tarjim
 
