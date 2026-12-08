@@ -148,3 +148,43 @@ def test_unexpected_error_fails_the_job_instead_of_leaving_it_running(tmp_path):
     job = orch.run(orch.add("https://x.com/v"), {})
     assert job.state == JobState.FAILED and "engine bug" in job.error
     assert st.get(job.id).state == JobState.FAILED
+
+
+def test_clip_fits_subtitles_to_the_cut(tmp_path):
+    from tarjim.core.subs import clip_file, clip_range, parse_srt, read_sub
+
+    assert clip_range("1:02:30-1:05:00") == (3750, 3900) and clip_range("90-120") == (90, 120)
+    srt = tmp_path / "v.ar.srt"
+    srt.write_text("1\n00:00:05,000 --> 00:00:08,000\nقبل\n\n"
+                   "2\n00:00:29,000 --> 00:00:32,000\nعلى الحد\n\n"
+                   "3\n00:00:40,000 --> 00:00:42,000\nداخل\n\n"
+                   "4\n00:00:59,000 --> 00:01:05,000\nعند النهاية\n\n"
+                   "5\n00:01:10,000 --> 00:01:12,000\nبعد\n", encoding="utf-8")
+    assert clip_file(srt, "0:30-1:00")
+    cues = [(c.start, c.end, c.text) for c in parse_srt(read_sub(srt))]
+    assert cues == [(0, 2000, "على الحد"), (10000, 12000, "داخل"), (29000, 30000, "عند النهاية")]
+
+
+def test_clipped_download_shifts_only_fresh_sidecars(tmp_path):
+    import os
+
+    from tarjim.core.subs import parse_srt, read_sub
+
+    video = tmp_path / "v.mp4"
+    video.write_bytes(b"\0")
+    old = tmp_path / "v.en.srt"           # fitted on an earlier run: must not move again
+    old.write_text("1\n00:00:02,000 --> 00:00:03,000\nold\n", encoding="utf-8")
+    os.utime(old, (1, 1))
+
+    class Eng:
+        name = "fake"
+
+        def download(self, url, out_dir, o, on_progress=None, cancel=None):
+            (tmp_path / "v.ar.srt").write_text("1\n00:01:40,000 --> 00:01:41,000\nnew\n",
+                                               encoding="utf-8")
+            return EngineResult(ok=True, files=[str(video)])
+
+    orch = Orchestrator(Store(":memory:"), out_dir=str(tmp_path), ytdlp=Eng(), http=Eng())
+    orch.run(orch.add("https://x.com/v"), {"clip": "90-120"})
+    assert parse_srt(read_sub(tmp_path / "v.ar.srt"))[0].start == 10_000
+    assert parse_srt(read_sub(old))[0].start == 2000

@@ -128,6 +128,29 @@ def shift_file(path, offset_sec: float) -> bool:
     return bool(shifted)
 
 
+
+def clip_range(spec) -> tuple[float, float]:
+    """'0:30-1:00' / '90-120' / '1:02:30-1:05:00' -> (start, end) in seconds."""
+    from ..security import validate_clip
+
+    def secs(t: str) -> float:
+        n = 0.0
+        for part in t.split(":"):
+            n = n * 60 + int(part)
+        return n
+    a, b = validate_clip(spec).split("-")
+    return secs(a), secs(b)
+
+
+def clip_file(path, spec) -> bool:
+    """Fit a full-length SRT to a clip of the video: keep the cues inside the range,
+    shifted so the clip's start is 0. Returns True if any cue is left."""
+    start, end = (int(x * 1000) for x in clip_range(spec))
+    out = [Cue(max(c.start - start, 0), min(c.end, end) - start, c.text)
+           for c in parse_srt(read_sub(path)) if c.end > start and c.start < end]
+    Path(path).write_text(format_srt(out), encoding="utf-8")
+    return bool(out)
+
 # Arabic-Indic (٠-٩) and Persian (۰-۹) digits -> 0-9: Tarjim always writes Western digits.
 _WESTERN = str.maketrans("٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹", "01234567890123456789")
 _HARAKAT = re.compile("[ً-ْٰـ]")  # tashkeel + superscript-alef + tatweel
