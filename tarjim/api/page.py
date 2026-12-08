@@ -114,9 +114,15 @@ def render_index(token: str, ensure_arabic: bool = False) -> str:
   <details class="adv">
     <summary>خيارات · Options</summary>
     <div class="grid">
+      <label class="sel">الترجمة المحروقة · Burn subtitles
+        <select id="burnsel">
+          <option value="">بلا · None</option>
+          <option value="ar">العربية · Arabic</option>
+          <option value="en">الإنجليزية · English</option>
+          <option value="ar+en">العربية + الإنجليزية · Both</option>
+        </select>
+      </label>
       <label><input id="ar" type="checkbox"{checked}> ترجمة عربية تلقائية · Auto Arabic subtitles</label>
-      <label><input id="burn" type="checkbox"> حرق الترجمة · Burn subtitles in</label>
-      <label><input id="dual" type="checkbox"> حرق مزدوج ع+إ · Dual burn (ar+en)</label>
       <label><input id="embed" type="checkbox"> تضمين الترجمة كمسار · Embed subtitle track</label>
       <label><input id="audio" type="checkbox"> صوت فقط · Audio only</label>
       <label><input id="thumb" type="checkbox"> الصورة المصغّرة · Thumbnail</label>
@@ -199,8 +205,9 @@ async function tick(){ try{ const d = await jget('/api/jobs'); render(d.jobs||[]
 function collectOpts(url){
   const o = {url};
   o.ensure_arabic = $('ar').checked;
-  if($('burn').checked) o.burn = true;
-  if($('dual').checked) o.dual_burn = true;
+  const bs = $('burnsel').value;          // '' none · 'ar'/'en' one · 'ar+en' both
+  if(bs === 'ar+en') o.dual_burn = true;
+  else if(bs){ o.burn = true; o.burn_lang = bs; }
   if($('embed').checked) o.embed_subs = true;
   if($('audio').checked) o.audio = true;
   if($('thumb').checked) o.thumbnail = true;
