@@ -132,6 +132,24 @@ def test_http_download_happy(tmp_path):
         httpd.shutdown()
 
 
+
+def test_http_extensionless_link_gets_real_extension(tmp_path):
+    """Signed CDN links have no extension: the file's bytes decide, so subtitles can follow."""
+    srv = tmp_path / "srv"
+    srv.mkdir()
+    (srv / "lecture").write_bytes(b"\0\0\0\x20ftypisom" + b"x" * 1000)   # served as octet-stream
+    (srv / "page").write_bytes(b"<html>not media</html>")
+    httpd, port = _serve(srv)
+    try:
+        out = tmp_path / "out"
+        res = HttpEngine().download(f"http://127.0.0.1:{port}/lecture?sig=abc", str(out),
+                                    {"name": "المحاضرة 01"})
+        assert res.ok and Path(res.files[0]).name == "المحاضرة 01.mp4"
+        res = HttpEngine().download(f"http://127.0.0.1:{port}/page", str(out), {})
+        assert res.ok and res.files[0].endswith("page.bin")          # unknown stays .bin
+    finally:
+        httpd.shutdown()
+
 def test_http_rejects_unsafe_url(tmp_path):
     res = HttpEngine().download("-x--evil", str(tmp_path), {})
     assert not res.ok and "unsafe" in res.error

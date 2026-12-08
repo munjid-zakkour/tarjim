@@ -5,6 +5,7 @@ else. URLs are validated through the security arg-guard first.
 """
 from __future__ import annotations
 
+import mimetypes
 import os
 from pathlib import Path
 from urllib.request import Request, urlopen
@@ -14,6 +15,23 @@ from .base import EngineResult, ProgressEvent
 
 _UA = "Tarjim/2.0 (+https://tarjim.io)"
 _CHUNK = 1 << 16
+
+
+def _real_ext(content_type: str, head: bytes) -> str:
+    """The media extension for a download whose URL has none (signed CDN links such as
+    Coursera/CloudFront): the server's video/audio Content-Type, else the file's own
+    first bytes. '' when neither says (the file stays .bin)."""
+    mime = (content_type or "").split(";", 1)[0].strip().lower()
+    if mime.startswith(("video/", "audio/")):
+        ext = {"video/x-matroska": ".mkv", "audio/mp4": ".m4a"}.get(mime) \
+            or mimetypes.guess_extension(mime) or ""
+        if ext:
+            return ext
+    if head[4:8] == b"ftyp":
+        return ".m4a" if head[8:11] == b"M4A" else ".mp4"
+    if head[:4] == b"\x1a\x45\xdf\xa3":       # EBML: Matroska / WebM
+        return ".webm" if b"webm" in head[:64] else ".mkv"
+    return ""
 
 
 class HttpEngine:
@@ -69,6 +87,11 @@ class HttpEngine:
                         if on_progress and total:
                             on_progress(ProgressEvent(percent=done * 100.0 / total,
                                                       stage="downloading", raw=f"{done}/{total}"))
+            if dest.suffix == ".bin":   # no extension in the URL or name: ask the content
+                with open(part, "rb") as f:
+                    ext = _real_ext(r.headers.get("Content-Type", ""), f.read(64))
+                if ext:
+                    dest = dest.with_suffix(ext)
             os.replace(part, dest)
             return EngineResult(ok=True, files=[str(dest)], cmd_redacted=f"GET {safe}")
         except Exception as e:  # noqa: BLE001
