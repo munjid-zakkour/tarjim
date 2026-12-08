@@ -5,6 +5,8 @@ import json
 import os
 import sys
 
+import pytest
+
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from typer.testing import CliRunner  # noqa: E402
@@ -83,3 +85,28 @@ def test_course_lecture_name_names_the_file():
     assert cli._course_opts({}, {"video": "u", "name": "المحاضرة 01"})["name"] == "المحاضرة 01"
     assert cli._course_opts({}, {"video": "u", "name": "x", "options": {"name": "y"}})["name"] == "y"
     assert cli._course_opts({"name": "shared"}, {"video": "u", "name": "L1"})["name"] == "L1"
+
+
+def test_manifest_options_are_allowlisted():
+    """A course file is untrusted: it can't set archive paths, hwaccel or other host-level options."""
+    opts = cli._course_opts({}, {"video": "u", "options": {
+        "archive": "/x", "hwaccel": "x -y /p", "cookies_from": "chrome", "crf": 20}})
+    assert opts["crf"] == 20
+    assert not {"archive", "hwaccel", "cookies_from"} & opts.keys()
+
+
+@pytest.mark.parametrize("raw, want", [
+    ("/abs", None), ("~/x", None), ("../x", None), ("a/../../x", None), ("", None), ("sub", "sub"),
+])
+def test_manifest_outdir_stays_under_cwd(raw, want):
+    assert cli._manifest_outdir(raw) == want
+
+
+def test_hwaccel_injection_never_reaches_ytdlp_args(tmp_path):
+    from tarjim.engines.ytdlp import YtDlpEngine
+
+    argv, _ = YtDlpEngine()._build("https://e.com/v", str(tmp_path),
+                                   {"loudnorm": True, "hwaccel": "copy -f data -y /tmp/x"})
+    args = " ".join(argv)
+    assert "VideoConvertor:" in args
+    assert "/tmp/x" not in args and "-f data" not in args

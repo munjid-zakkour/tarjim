@@ -626,10 +626,38 @@ def captions(
     typer.echo("\n  pick:  tarjim get URL -l ar,en" + ("  --auto-subs" if any(t["auto"] for t in tracks) else ""))
 
 
+# Options a course manifest may set: subtitle/quality choices only. A manifest is shared
+# data, so nothing that names local paths or programs (archive, cookies, proxy, engine
+# args, hwaccel, recode/postprocessor args) is taken from it; pass those as flags.
+_MANIFEST_OPTS = frozenset({
+    "name", "subtitles", "embed_subs", "sub_langs", "auto_subs", "burn", "burn_lang", "dual",
+    "dual_burn", "soft_langs", "file_langs", "gen_langs", "ensure_arabic", "clean_subs",
+    "ar_normalize", "sub_offset", "sub_style", "max_height", "max_size", "crf", "whisper",
+    "whisper_lang", "translate", "thumbnail", "metadata", "embed_chapters", "audio_only",
+})
+
+
+def _manifest_opts(raw) -> dict:
+    return {k: v for k, v in raw.items() if k in _MANIFEST_OPTS} if isinstance(raw, dict) else {}
+
+
+def _manifest_outdir(raw) -> str | None:
+    """A manifest's `outdir`, only as a folder under the current one (never absolute/~/..)."""
+    if not raw:
+        return None
+    p = Path(str(raw))
+    if p.anchor or str(raw).startswith("~") or ".." in p.parts:   # anchor: /x, C:x, \\x on Windows
+        typer.secho(f"! ignoring manifest outdir '{raw}' (use -o for a folder outside this one)",
+                    fg="yellow", err=True)
+        return None
+    return str(p)
+
+
 def _course_opts(base: dict, lec: dict) -> dict:
     """Merge manifest + per-lecture options and turn a subs map into --sub-file specs."""
-    opts = {**base, **(lec.get("options") or {})}
-    if lec.get("name") and not (lec.get("options") or {}).get("name"):
+    own = _manifest_opts(lec.get("options"))
+    opts = {**base, **own}
+    if lec.get("name") and not own.get("name"):
         opts["name"] = str(lec["name"])   # vidsub manifests name each lecture; beats a shared -n
     sf = lecture_subs(lec)
     if sf:
@@ -654,8 +682,8 @@ def course(
     if not lectures:
         typer.secho("✗ no lectures in manifest (expected a 'lectures' array)", fg="red", err=True)
         raise typer.Exit(2)
-    outdir = out if out != "." else manifest.get("outdir", out)
-    base = {**_extra_opts(ctx), **(manifest.get("options") or {})}
+    outdir = out if out != "." else (_manifest_outdir(manifest.get("outdir")) or out)
+    base = {**_extra_opts(ctx), **_manifest_opts(manifest.get("options"))}
     store = _store()
     orch = Orchestrator(store, outdir)
     results = []
