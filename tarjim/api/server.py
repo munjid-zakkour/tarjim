@@ -705,8 +705,13 @@ def create_app(out_dir: str = ".", token: str | None = None,
                             x for x in (f"{pct:.0f}%" if pct else "", label,
                                         f"ETA {eta}" if eta else "") if x)
 
-                    burned = Orchestrator(st2, out_dir)._burn(j.files, opts, on_progress=_info,
-                                                                cancel=stop)
+                    try:
+                        burned = Orchestrator(st2, out_dir)._burn(j.files, opts,
+                                                                    on_progress=_info, cancel=stop)
+                    except Exception as e:  # noqa: BLE001 (a thread: show it on the job)
+                        j.error = f"burn failed: {e}"
+                        st2.save(j)
+                        return
                     if burned:
                         j.files = [f for f in j.files if f != burned] + [burned]
                         st2.save(j)

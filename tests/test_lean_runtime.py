@@ -107,7 +107,7 @@ def test_cancel_during_post_processing_cancels_the_job(tmp_path, monkeypatch):
     def fake_subtitles(self, files, opts):
         assert self._cancel is stop
         stop.set()                                   # the user cancels mid-burn
-        return None, []
+        return None, [], ""
     monkeypatch.setattr(Orchestrator, "_subtitles", fake_subtitles)
     orch = Orchestrator(Store(":memory:"), out_dir=str(tmp_path), ytdlp=Eng(), http=Eng())
     job = orch.run(orch.add("https://x.com/v"), {"burn": True}, cancel=stop)

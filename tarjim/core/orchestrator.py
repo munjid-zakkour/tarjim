@@ -238,8 +238,10 @@ class Orchestrator:
             if (opts.get("burn") or opts.get("_self_mux") or opts.get("auto_burn")
                     or opts.get("dual")) and not stopped():
                 try:
-                    burned, added = self._subtitles(res.files, opts)
+                    burned, added, failed = self._subtitles(res.files, opts)
                     job.files = job.files + added + ([burned] if burned else [])
+                    if failed:
+                        job.error = failed
                 except Exception as e:  # noqa: BLE001 (best-effort post-processing)
                     job.error = f"subtitles failed: {e}"
             _western_sidecars(job.files)   # incl. generated tracks
@@ -372,9 +374,10 @@ class Orchestrator:
         ordered = dict(sorted(by_lang.items(), key=lambda kv: kv[0] != "ar"))
         return ordered, whispered, created
 
-    def _subtitles(self, files: list[str], opts: dict) -> tuple[str | None, list[str]]:
+    def _subtitles(self, files: list[str], opts: dict) -> tuple[str | None, list[str], str]:
         """Subtitle post-processing: merged bilingual tracks (--dual), soft muxing
-        (``_self_mux``) and burning. Returns (burned file or None, new sidecar files)."""
+        (``_self_mux``) and burning. Returns (burned file or None, new sidecar files,
+        why an asked-for burn produced nothing — '' otherwise)."""
         import shutil
         import tempfile
 
@@ -383,12 +386,12 @@ class Orchestrator:
 
         video = _find_video(files)
         if not video:
-            return None, []
+            return None, [], ""
         scratch = tempfile.mkdtemp(prefix="tarjim_sub_")
         try:
             by_lang, whispered, added = self._tracks(video, opts, scratch)
             if not by_lang:
-                return None, []
+                return None, [], "no subtitles to burn" if opts.get("burn") else ""
             merged: list[tuple[str, Path]] = []
             for l1, l2 in parse_pairs(opts.get("dual")):
                 if l1 in by_lang and l2 in by_lang:
@@ -402,7 +405,7 @@ class Orchestrator:
             if opts.get("_self_mux") and not burn_mod.mux_subs(video, in_video):
                 raise RuntimeError("could not add the subtitle tracks to the video")
             if not (opts.get("burn") or (opts.get("auto_burn") and whispered)):
-                return None, added
+                return None, added, ""
 
             def pick(lang: str | None):
                 if lang and lang in by_lang:
@@ -428,18 +431,28 @@ class Orchestrator:
                 max_size_mb=(float(opts["max_size"]) if opts.get("max_size") else None),
                 secondary_srt=secondary, on_progress=_burning, cancel=self._cancel,
             )
-            return (str(out_path) if ok and out_path.exists() else None), added
+            if ok and out_path.exists():
+                return str(out_path), added, ""
+            if self._cancel is not None and self._cancel.is_set():
+                return None, added, ""
+            # shortcut: ffmpeg's own message isn't captured; add it if this proves too vague
+            return None, added, "burning failed (ffmpeg error); the download is kept"
         finally:
             shutil.rmtree(scratch, ignore_errors=True)
 
     def _burn(self, files: list[str], opts: dict, on_progress=None, cancel=None) -> str | None:
         """Burn subtitles into the downloaded video (Arabic shaping). Returns the
-        burned file path, or None if there is no video or no usable subtitle.
+        burned file path (None if there is no video or it was canceled); raises RuntimeError
+        when there is nothing to burn or the encode fails.
         ``on_progress(label, percent, eta)`` follows it (the web editor's re-burn)."""
         if on_progress:
             self._stage = on_progress
         self._cancel = cancel
-        return self._subtitles(files, {**opts, "burn": True, "_self_mux": False})[0]
+        burned, _added, failed = self._subtitles(files, {**opts, "burn": True,
+                                                          "_self_mux": False})
+        if failed:
+            raise RuntimeError(failed)
+        return burned
 
     def resume_all(self, opts: dict, on_progress=None) -> list[Job]:
         done = []
