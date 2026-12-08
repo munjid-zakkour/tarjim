@@ -278,13 +278,15 @@ def create_app(out_dir: str = ".", token: str | None = None,
     accepted, and the page needs a sign-in (a cookie) unless the URL has the token."""
     token = token or secrets.token_urlsafe(24)
     db_path = db_path if db_path is not None else default_db_path()
+    with Store(db_path) as st:   # jobs a closed/crashed run left "downloading" forever
+        st.fail_orphans()
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
     cancels: dict[str, threading.Event] = {}
     burning: set[str] = set()   # job ids whose subtitles are being (re)burned
     burn_info: dict[str, str] = {}   # job id -> "37% · 2.1x · ETA 1:20" for a re-burn
     burn_stops: dict[str, threading.Event] = {}   # job id -> cancel event of its re-burn
     jobopts: dict[str, dict] = {}   # job id -> opts, so retry re-runs with the same settings
-                                    # (in-memory: forgotten on restart; retry then falls back to url+format)
+                                    # (in-memory; after a restart retry uses the job's stored opts)
     # --- scheduler: cap concurrency so jobs queue, and can be paused / reordered ---
     sched = threading.Lock()
     order: list[str] = []       # queued job ids, in the order they'll start
@@ -646,7 +648,8 @@ def create_app(out_dir: str = ".", token: str | None = None,
                 raise HTTPException(404, "no such job")
             if old.state.value not in ("failed", "canceled"):
                 raise HTTPException(409, "only a failed or canceled job can be retried")
-            opts = jobopts.get(job_id) or ({"format_sel": old.format_sel} if old.format_sel else {})
+            opts = (jobopts.get(job_id) or old.opts   # old.opts: settings kept across restarts
+                    or ({"format_sel": old.format_sel} if old.format_sel else {}))
             try:
                 job = Orchestrator(st, out_dir).add(old.url)
             except Exception as e:  # noqa: BLE001 (url no longer valid)

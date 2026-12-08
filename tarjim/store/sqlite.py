@@ -13,7 +13,7 @@ import time
 from collections.abc import Iterable
 from pathlib import Path
 
-from ..core.job import RESUMABLE, Job, JobState
+from ..core.job import RESUMABLE, Job, JobState, owner_alive
 from ..core.subscription import Subscription
 
 
@@ -49,7 +49,8 @@ CREATE TABLE IF NOT EXISTS jobs (
   error TEXT DEFAULT '',
   created_at REAL NOT NULL,
   updated_at REAL NOT NULL,
-  opts_json TEXT DEFAULT '{}'
+  opts_json TEXT DEFAULT '{}',
+  pid INTEGER DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS idx_jobs_state ON jobs(state);
 CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT);
@@ -67,7 +68,7 @@ CREATE TABLE IF NOT EXISTS presets (
 
 _COLS = ["id", "url", "kind", "state", "format_sel", "progress", "speed", "eta",
          "out_dir", "files_json", "engine", "engine_cmd_redacted", "error",
-         "created_at", "updated_at", "opts_json"]
+         "created_at", "updated_at", "opts_json", "pid"]
 
 
 class Store:
@@ -93,6 +94,8 @@ class Store:
         cols = {r[1] for r in self.conn.execute("PRAGMA table_info(jobs)")}
         if "opts_json" not in cols:  # migrate databases created before job options were kept
             self.conn.execute("ALTER TABLE jobs ADD COLUMN opts_json TEXT DEFAULT '{}'")
+        if "pid" not in cols:   # ... and before the owning process was recorded
+            self.conn.execute("ALTER TABLE jobs ADD COLUMN pid INTEGER DEFAULT 0")
         self.conn.commit()
 
     # ---- jobs -------------------------------------------------------------
@@ -138,6 +141,20 @@ class Store:
     def resumable(self) -> list[Job]:
         """Jobs that were in flight when the app stopped (for `tarjim resume`)."""
         return self.list(states=RESUMABLE)
+
+    def fail_orphans(self) -> int:
+        """Jobs left in flight by a process that is gone (the app was closed or crashed
+        mid-download) become failed, so Retry can pick them up (.part files resume).
+        Jobs another live process is running (a CLI, the Laravel queue) are left alone."""
+        n = 0
+        for job in self.resumable():
+            if not owner_alive(job.pid):
+                job.state = JobState.FAILED      # any in-flight state; not a normal transition
+                job.speed = job.eta = ""
+                job.error = "interrupted: Tarjim stopped before it finished — Retry resumes it"
+                self.save(job)
+                n += 1
+        return n
 
     def delete(self, job_id: str) -> bool:
         cur = self.conn.execute("DELETE FROM jobs WHERE id=?", (job_id,))

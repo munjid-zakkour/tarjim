@@ -9,6 +9,7 @@ state so an interrupted run is resumable.
 """
 from __future__ import annotations
 
+import os
 import time
 import uuid
 from dataclasses import asdict, dataclass, field
@@ -46,6 +47,31 @@ TERMINAL = {S.COMPLETED, S.CANCELED}
 RESUMABLE = {S.QUEUED, S.PROBING, S.READY, S.DOWNLOADING, S.PAUSED, S.POSTPROCESSING}
 
 
+def owner_alive(pid: int) -> bool:
+    """Is the process that owns a job (``Job.pid``) still running? 0 = unknown -> no."""
+    if pid <= 0:
+        return False
+    if pid == os.getpid():
+        return True
+    if os.name == "nt":   # os.kill would terminate it on Windows: ask, don't signal
+        import ctypes
+        k32 = ctypes.windll.kernel32
+        h = k32.OpenProcess(0x1000, False, pid)        # PROCESS_QUERY_LIMITED_INFORMATION
+        if not h:
+            return False
+        code = ctypes.c_ulong()
+        ok = k32.GetExitCodeProcess(h, ctypes.byref(code))
+        k32.CloseHandle(h)
+        return bool(ok) and code.value == 259          # STILL_ACTIVE
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True        # exists, owned by another user
+    return True
+
+
 class InvalidTransition(ValueError):
     """Raised on an illegal state transition."""
 
@@ -72,6 +98,7 @@ class Job:
     created_at: float = field(default_factory=time.time)
     updated_at: float = field(default_factory=time.time)
     opts: dict = field(default_factory=dict)  # download options, so resume/retry keep them
+    pid: int = 0      # the process working on it: a dead one means it was interrupted
 
     def transition(self, to: JobState) -> Job:
         to = JobState(to)
