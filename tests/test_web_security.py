@@ -125,18 +125,35 @@ def test_app_js_served_no_inline_needed():
     assert r.status_code == 200 and "X-Tarjim-Token" in r.text
 
 
-def test_events_payload_is_sse_frame(tmp_path):
-    from tarjim.api.server import _events_payload
+def test_events_send_everything_once_then_only_changes(tmp_path):
+    import json as _json
+
+    from tarjim.api.server import _events_frame
     from tarjim.core.job import Job
     from tarjim.store import Store
     db = str(tmp_path / "e.db")
+    a, b = Job(url="https://x/a", opts={"proxy": "x"}), Job(url="https://x/b")
     with Store(db) as st:
-        st.save(Job(url="https://x/v"))
-    frame = _events_payload(db)
-    assert frame.startswith("data: ") and frame.endswith("\n\n")
-    import json as _json
-    data = _json.loads(frame[len("data: "):].strip())
-    assert len(data["jobs"]) == 1 and data["jobs"][0]["url"] == "https://x/v"
+        st.save(a)
+        st.save(b)
+
+    def data(frame):
+        assert frame.startswith("data: ") and frame.endswith("\n\n")
+        return _json.loads(frame[len("data: "):])
+
+    frame, state = _events_frame(db)
+    first = data(frame)
+    assert {j["url"] for j in first["jobs"]} == {"https://x/a", "https://x/b"}
+    assert "opts" not in first["jobs"][0]                      # not shown, not sent
+    assert _events_frame(db, prev=state)[0] is None            # nothing changed: no frame
+    with Store(db) as st:
+        a.progress = 42.0
+        st.save(a)
+        st.delete(b.id)
+    frame, state = _events_frame(db, prev=state)
+    d = data(frame)
+    assert [j["progress"] for j in d["changed"]] == [42.0] and d["removed"] == [b.id]
+    assert "jobs" not in d
 
 
 def test_lan_password_comes_from_env_not_argv(monkeypatch):
