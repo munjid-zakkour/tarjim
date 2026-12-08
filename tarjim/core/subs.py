@@ -125,10 +125,20 @@ _WESTERN = str.maketrans("٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹", "0123456789
 _HARAKAT = re.compile("[ً-ْٰـ]")  # tashkeel + superscript-alef + tatweel
 
 
-def decode_sub(data: bytes) -> str:
-    """Subtitle bytes -> text: UTF-8 (with or without BOM), UTF-16 with a BOM, else
-    Windows-1256 (Arabic SRTs from older Windows tools; it also keeps é/à/ç/ü where
-    Windows-1252 has them, so most Latin files read fine too)."""
+# The Windows code page old subtitle tools saved each language in (UTF-8 failed).
+_CODEPAGE = {**dict.fromkeys(("ru", "uk", "bg", "sr", "mk", "be", "kk"), "cp1251"),
+             **dict.fromkeys(("pl", "cs", "sk", "hu", "ro", "hr", "sl", "bs", "sq"), "cp1250"),
+             **dict.fromkeys(("tr", "az"), "cp1254"), "el": "cp1253", "he": "cp1255",
+             "yi": "cp1255", **dict.fromkeys(("lt", "lv", "et"), "cp1257"),
+             "vi": "cp1258", "th": "cp874",
+             **dict.fromkeys(("en", "fr", "de", "es", "it", "pt", "nl", "sv", "da", "no",
+                              "nb", "fi", "id", "ms"), "cp1252")}
+
+
+def decode_sub(data: bytes, lang: str | None = None) -> str:
+    """Subtitle bytes -> text: UTF-8 (with or without BOM), UTF-16 with a BOM, else the
+    Windows code page of ``lang`` (cp1251 for ru, …) — Windows-1256 when the language
+    is Arabic/Persian/Urdu or unknown (it also keeps é/à/ç/ü where 1252 has them)."""
     if data.startswith(codecs.BOM_UTF8):
         return data[3:].decode("utf-8", "replace")
     if data.startswith((codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE)):
@@ -136,11 +146,18 @@ def decode_sub(data: bytes) -> str:
     try:
         return data.decode("utf-8")
     except UnicodeDecodeError:
-        return data.decode("cp1256", "replace")
+        base = (lang or "").lower().replace("_", "-").split("-")[0]
+        return data.decode(_CODEPAGE.get(base, "cp1256"), "replace")
+
+
+def _lang_of(path) -> str | None:
+    """'movie.ru.srt' / 'ext.pt-BR.raw' -> 'ru' / 'pt-BR' (None without a language part)."""
+    parts = Path(path).name.split(".")
+    return parts[-2] if len(parts) >= 3 else None
 
 
 def read_sub(path) -> str:
-    return decode_sub(Path(path).read_bytes())
+    return decode_sub(Path(path).read_bytes(), _lang_of(path))
 
 
 def to_western_digits(text: str) -> str:
@@ -156,7 +173,7 @@ def western_digits_file(path) -> bool:
         raw = p.read_bytes()
     except OSError:
         return False
-    text = decode_sub(raw)
+    text = decode_sub(raw, _lang_of(p))
     fixed = to_western_digits(text)
     if fixed.encode("utf-8") != raw:
         p.write_bytes(fixed.encode("utf-8"))   # bytes: text mode would turn \r\n into \r\r\n on Windows
