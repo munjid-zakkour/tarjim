@@ -17,6 +17,11 @@ from ..core.job import RESUMABLE, Job, JobState, owner_alive
 from ..core.subscription import Subscription
 
 
+def archive_path() -> Path:
+    """yt-dlp --download-archive file: what was already downloaded (skipped next time)."""
+    return app_data_dir() / "archive.txt"
+
+
 def app_data_dir(app: str = "tarjim") -> Path:
     """OS-correct per-user data directory (no external deps)."""
     if sys.platform == "darwin":

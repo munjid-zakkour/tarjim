@@ -29,12 +29,12 @@ from fastapi.responses import (
 
 from ..core import burn as burn_mod
 from ..core import subs as _subs
-from ..core.burn import ass_colour
+from ..core.burn import make_style, pick_hwaccel
 from ..core.job import JobState
 from ..core.orchestrator import TRUTHY, Orchestrator, find_video, sub_lang_of
 from ..core.subscriptions import ytdlp_list_entries, ytdlp_probe
 from ..security import OutsideRoot, resolve_within_root, validate_clip
-from ..store import Store, app_data_dir, default_db_path
+from ..store import Store, archive_path, default_db_path
 from .page import APP_JS, FAVICON_SVG, render_index
 
 
@@ -114,12 +114,11 @@ def _vidsub_opts(data: dict, opts: dict) -> None:
         opts[f"sponsorblock_{sb}"] = True
     if data.get("clean_subs"):
         opts["clean_subs"] = True
-    if data.get("hw"):
-        opts["hwaccel"] = "auto"
-    elif _num(data, "crf", int, 0, 51) is not None:
-        opts["hwaccel"] = "cpu"      # a typed CRF asks for x264 (macOS burns default to hardware)
+    hw = pick_hwaccel(bool(data.get("hw")), _num(data, "crf", int, 0, 51))
+    if hw:
+        opts["hwaccel"] = hw
     if data.get("archive"):
-        opts["archive"] = str(app_data_dir() / "archive.txt")
+        opts["archive"] = str(archive_path())
 
 
 def _opts_from(data: dict) -> dict:
@@ -152,18 +151,8 @@ def _opts_from(data: dict) -> dict:
             opts["max_height"] = int(data["max_height"])
         except (TypeError, ValueError):
             pass
-    if data.get("dual_burn"):            # selector "both" -> Arabic (bottom) + English (top)
-        opts["dual_burn"] = "ar+en"
-    if data.get("burn") or data.get("dual_burn"):
-        opts["burn"] = True
-    if data.get("burn_lang"):            # selector "ar"/"en" -> which single language to burn
-        opts["burn_lang"] = str(data["burn_lang"])
-    if data.get("ar_normalize"):
-        opts["ar_normalize"] = True
+    _burn_opts(data, opts)
     _vidsub_opts(data, opts)
-    style = _style_from(data)
-    if style:
-        opts["sub_style"] = style
     for k in ("proxy", "name"):
         if data.get(k):
             opts[k] = str(data[k])
@@ -174,10 +163,6 @@ def _opts_from(data: dict) -> dict:
 
 _BROWSER = re.compile(r"(brave|chrome|chromium|edge|firefox|opera|safari|vivaldi|whale)"
                       r"(:[\w .-]{1,64})?", re.I)            # a profile NAME, never a path
-_STYLE_RANGE = {"font_size": (8, 200), "margin_v": (0, 1000), "outline": (0.0, 20.0),
-                "shadow": (0.0, 10.0), "font_size_top": (8, 200)}
-
-
 _MAX_ITEMS = 500
 
 
@@ -213,24 +198,28 @@ def _expand(kind: str, data: dict) -> list[tuple[str, dict]]:
 
 
 def _style_from(data: dict) -> dict:
-    """Burn style dict from the page's style controls (bad values ignored)."""
-    style: dict = {}
-    if data.get("sub_color"):
-        style["primary_colour"] = ass_colour(data["sub_color"])
-    if data.get("sub_font"):
-        style["font"] = str(data["sub_font"])
-    if data.get("sub_outline_color"):
-        style["outline_colour"] = ass_colour(data["sub_outline_color"])
-    for src, dst, cast in (("sub_size", "font_size", int), ("sub_margin", "margin_v", int),
-                           ("sub_outline", "outline", float), ("sub_shadow", "shadow", float),
-                           ("sub_size_top", "font_size_top", int)):
-        if data.get(src) not in (None, ""):
-            try:
-                lo, hi = _STYLE_RANGE[dst]
-                style[dst] = min(max(cast(data[src]), lo), hi)
-            except (TypeError, ValueError, OverflowError):
-                pass
-    return style
+    """Burn style dict from the page's style controls (same rules as the CLI flags)."""
+    return make_style(font=data.get("sub_font"), size=data.get("sub_size"),
+                      size_top=data.get("sub_size_top"), colour=data.get("sub_color"),
+                      outline_colour=data.get("sub_outline_color"), outline=data.get("sub_outline"),
+                      shadow=data.get("sub_shadow"), margin=data.get("sub_margin"))
+
+
+def _burn_opts(data: dict, opts: dict) -> dict:
+    """Which subtitles to burn and how (page selector + style), shared by new jobs and re-burns."""
+    if data.get("dual_burn"):            # selector "both" -> Arabic (bottom) + English (top)
+        opts["dual_burn"] = "ar+en"
+    if data.get("burn") or data.get("dual_burn"):
+        opts["burn"] = True
+    if data.get("burn_lang"):            # selector "ar"/"en" -> which single language to burn
+        opts["burn_lang"] = str(data["burn_lang"])
+    if data.get("ar_normalize"):
+        opts["ar_normalize"] = True
+    style = _style_from(data)
+    if style:
+        opts["sub_style"] = style
+    return opts
+
 
 _CSP = ("default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
         "img-src 'self' data:; connect-src 'self'; base-uri 'none'; "
@@ -727,16 +716,7 @@ def create_app(out_dir: str = ".", token: str | None = None,
         if not job or not find_video(job.files):
             raise HTTPException(404, "no downloaded video to burn")
         data = await request.json() or {}
-        opts: dict = {"burn": True}
-        if data.get("dual_burn"):
-            opts["dual_burn"] = "ar+en"
-        if data.get("burn_lang"):
-            opts["burn_lang"] = str(data["burn_lang"])
-        if data.get("ar_normalize"):
-            opts["ar_normalize"] = True
-        style = _style_from(data)
-        if style:
-            opts["sub_style"] = style
+        opts = _burn_opts(data, {"burn": True})
 
         stop = burn_stops[job_id] = threading.Event()
 
