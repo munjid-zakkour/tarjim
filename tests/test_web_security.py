@@ -78,6 +78,38 @@ def test_lan_mode_needs_the_password():
     assert r.status_code == 403
 
 
+def test_parallel_wrong_passwords_wait_their_turn(monkeypatch):
+    """Guesses sent at once still cost one delay each: the check is serialized."""
+    import asyncio
+    import threading
+
+    import tarjim.api.server as server
+
+    live = {"now": 0, "max": 0}
+    real_sleep = asyncio.sleep
+
+    async def tracked(_s):
+        live["now"] += 1
+        live["max"] = max(live["max"], live["now"])
+        await real_sleep(0.05)
+        live["now"] -= 1
+
+    monkeypatch.setattr(server.asyncio, "sleep", tracked)
+    tmp = tempfile.NamedTemporaryFile(suffix=".db", delete=False)
+    tmp.close()
+    app = create_app(out_dir=tempfile.gettempdir(), token=TOKEN, db_path=tmp.name,
+                     password="s3cret")
+    with TestClient(app, base_url="http://192.168.1.20:8765") as c:
+        codes = []
+        ts = [threading.Thread(target=lambda: codes.append(
+            c.post("/login", data={"password": "x"}).status_code)) for _ in range(4)]
+        for th in ts:
+            th.start()
+        for th in ts:
+            th.join()
+    assert codes == [401] * 4 and live["max"] == 1
+
+
 def test_local_mode_has_no_login():
     assert _client().post("/login", data={"password": "x"}).status_code == 404
 
