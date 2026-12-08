@@ -95,11 +95,12 @@ def test_clean_keeps_brackets_that_are_content():
     """Only sound annotations go; (2020), honorifics and asides stay (vidsub review B4)."""
     texts = ["(Applause)", "(موسيقى هادئة)", "(LAUGHS) Hi there", "Hello [inaudible] world",
              "Born in (2020) here", "قال (صلى الله عليه وسلم) كذا", "(صلى الله عليه وسلم)",
-             "price (in dollars) is"]
+             "price (in dollars) is", "(ﷺ)", "قال\n(عليه السلام)", "(رضي الله عنه)"]
     got = {c.text for c in clean_cues([Cue(i * 1000, i * 1000 + 900, t)
                                        for i, t in enumerate(texts)])}
     assert got == {"Hi there", "Hello world", "Born in (2020) here",
-                   "قال (صلى الله عليه وسلم) كذا", "(صلى الله عليه وسلم)", "price (in dollars) is"}
+                   "قال (صلى الله عليه وسلم) كذا", "(صلى الله عليه وسلم)", "price (in dollars) is",
+                   "(ﷺ)", "قال (عليه السلام)", "(رضي الله عنه)"}         # honorifics stay
 
 def test_shift_cues_negative_drops_underflow():
     cues = [Cue(500, 1500, "a"), Cue(3000, 4000, "b")]
