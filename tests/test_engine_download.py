@@ -104,6 +104,30 @@ def test_download_cancel_terminates(tmp_path, monkeypatch):
     assert not res.ok and res.error == "canceled"
 
 
+def test_cancel_also_stops_the_engines_children(tmp_path, monkeypatch):
+    """yt-dlp/aria2c start ffmpeg etc.: a cancel must not leave those running."""
+    import threading
+    import time
+
+    pidfile = tmp_path / "child.pid"
+    monkeypatch.setenv("PIDFILE", str(pidfile))
+    binary = _fake(tmp_path, "aria2c", 'sleep 30 &\necho $! > "$PIDFILE"\necho started\nwait\n')
+    ev = threading.Event()
+    ev.set()
+    res = TorrentEngine(binary=binary).download("magnet:?xt=urn:btih:a", str(tmp_path), {}, cancel=ev)
+    assert res.error == "canceled"
+    child = int(pidfile.read_text())
+    for _ in range(40):
+        try:
+            os.kill(child, 0)
+        except ProcessLookupError:
+            break
+        time.sleep(0.05)
+    else:
+        os.kill(child, 9)
+        raise AssertionError("the engine's child kept running after cancel")
+
+
 # ---- subprocess engines: missing binary -------------------------------------
 
 def test_subprocess_engines_report_missing(tmp_path):

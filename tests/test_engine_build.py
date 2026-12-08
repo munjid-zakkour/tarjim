@@ -133,13 +133,15 @@ def test_files_outside_out_dir_are_ignored(tmp_path, monkeypatch):
     other.write_text("x")
 
     class P:
+        pid = 0
         stdout = io.StringIO(f"[download] Destination: {out / 'v.mp4'}\n"
                              f"[download] Destination: {other}\n")
         def wait(self, timeout=None):
             return 0
 
     monkeypatch.setattr(y.YtDlpEngine, "available", lambda self: True)
-    monkeypatch.setattr(y.subprocess, "Popen", lambda *a, **k: P())
+    import tarjim.engines.base as base
+    monkeypatch.setattr(base.subprocess, "Popen", lambda *a, **k: P())
     res = y.YtDlpEngine().download(URL, str(out), {})
     assert res.ok and res.files == [str(out / "v.mp4")]
 
