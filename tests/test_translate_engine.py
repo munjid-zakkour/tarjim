@@ -31,7 +31,7 @@ class _Client:
 
     def _create(self, **kw):
         payload = json.loads(kw["messages"][0]["content"])
-        self.calls.append({"payload": payload, **{k: kw.get(k) for k in ("model", "fallbacks", "betas")}})
+        self.calls.append({"payload": payload, **{k: kw.get(k) for k in ("model", "fallbacks", "betas", "cache_control")}})
         return self.reply(payload)
 
 
@@ -55,6 +55,31 @@ def test_claude_translates_in_batches_with_context(monkeypatch):
     assert [len(c["payload"]["cues"]) for c in client.calls] == [40, 5]
     assert client.calls[1]["payload"]["context"] == ["line 37", "line 38", "line 39"]
     assert client.calls[0]["fallbacks"] == "default" and client.calls[0]["model"] == tr.MODEL
+
+
+def test_batches_after_the_first_run_in_parallel(monkeypatch):
+    import threading
+    import time
+
+    live = {"now": 0, "max": 0}
+    lock = threading.Lock()
+
+    def slow(payload):
+        with lock:
+            live["now"] += 1
+            live["max"] = max(live["max"], live["now"])
+        time.sleep(0.1)
+        with lock:
+            live["now"] -= 1
+        return _echo(payload)
+
+    client = _use(monkeypatch, slow)
+    texts = [f"line {i}" for i in range(200)]                 # 5 batches
+    out, _ = tr.translate_texts(texts, "en", "fr")
+    assert out == [f"<line {i}>" for i in range(200)]          # order kept
+    assert live["max"] == tr.WORKERS
+    assert client.calls[0]["payload"]["cues"][0]["id"] == 0    # the first batch went alone
+    assert all(c["cache_control"] is None for c in client.calls)   # no write-only cache
 
 
 def test_missing_cue_rejects_batch_then_smaller_retry(monkeypatch):
