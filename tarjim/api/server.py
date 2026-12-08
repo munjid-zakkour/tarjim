@@ -379,7 +379,7 @@ def create_app(out_dir: str = ".", token: str | None = None,
         async def gen():
             last, idle = None, 0
             while not stopping() and not await request.is_disconnected():  # Ctrl+C ends it cleanly
-                frame = _events_payload(db_path, _annotate)
+                frame = await asyncio.to_thread(_events_payload, db_path, _annotate)  # off the event loop
                 if frame != last:              # only push changes: the browser re-renders less
                     last, idle = frame, 0
                     yield frame

@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import re
 import shutil
+import threading
 from pathlib import Path
 
 from .burn import Canceled, run_until
@@ -18,6 +19,8 @@ from .burn import niced as _niced
 from .lang import is_lang
 
 WHISPER_CPP_MODEL = "~/models/ggml-large-v3.bin"
+# one transcription at a time: each loads a large model into RAM/VRAM (parallel jobs queue)
+_WHISPER_SLOT = threading.BoundedSemaphore(1)
 _DETECTED = re.compile(r"auto-detected language:\s*([a-z]{2,3})", re.I)
 
 
@@ -117,17 +120,23 @@ def transcribe_beside(media, dest_dir, lang: str | None = None,
     raises RuntimeError (with an install hint) when neither works."""
     import tempfile
     media = Path(media).expanduser().resolve()
-    with tempfile.TemporaryDirectory(prefix="tarjim_whisper_") as scratch:
-        try:
-            srt, got = whisper_cpp(media, scratch, model=model, lang=lang, cancel=cancel)
-        except RuntimeError as first:
-            if isinstance(first, Canceled) or not shutil.which("whisperx"):
-                raise
-            name = model if model and re.fullmatch(r"[\w.-]+", model) else "base"
-            res = run_transcribe(media, scratch, model=name, lang=lang, cancel=cancel)
-            if not (res["ok"] and res["subtitles"]):
-                raise RuntimeError(f"Whisper transcription failed ({first})") from first
-            srt, got = Path(res["subtitles"][0]), (lang or "und")
-        dest = Path(dest_dir).expanduser() / f"{media.stem}.{got}.srt"
-        shutil.move(str(srt), dest)
+    while not _WHISPER_SLOT.acquire(timeout=0.5):
+        if cancel is not None and cancel.is_set():
+            raise Canceled("canceled while waiting for Whisper")
+    try:
+        with tempfile.TemporaryDirectory(prefix="tarjim_whisper_") as scratch:
+            try:
+                srt, got = whisper_cpp(media, scratch, model=model, lang=lang, cancel=cancel)
+            except RuntimeError as first:
+                if isinstance(first, Canceled) or not shutil.which("whisperx"):
+                    raise
+                name = model if model and re.fullmatch(r"[\w.-]+", model) else "base"
+                res = run_transcribe(media, scratch, model=name, lang=lang, cancel=cancel)
+                if not (res["ok"] and res["subtitles"]):
+                    raise RuntimeError(f"Whisper transcription failed ({first})") from first
+                srt, got = Path(res["subtitles"][0]), (lang or "und")
+            dest = Path(dest_dir).expanduser() / f"{media.stem}.{got}.srt"
+            shutil.move(str(srt), dest)
+    finally:
+        _WHISPER_SLOT.release()
     return dest, got

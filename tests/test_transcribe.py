@@ -34,3 +34,43 @@ def test_build_command_defaults_no_diarize(tmp_path):
 def test_missing_file_raises(tmp_path):
     with pytest.raises(FileNotFoundError):
         build_command(str(tmp_path / "nope.mp4"), str(tmp_path))
+
+
+def test_one_whisper_at_a_time_and_cancel_while_waiting(tmp_path, monkeypatch):
+    import threading
+    import time
+
+    from tarjim.core import transcribe as tr
+    from tarjim.core.burn import Canceled
+
+    media = tmp_path / "v.mp4"
+    media.write_bytes(b"\0")
+    live = {"now": 0, "max": 0}
+
+    def fake_cpp(m, scratch, **kw):
+        live["now"] += 1
+        live["max"] = max(live["max"], live["now"])
+        time.sleep(0.2)
+        live["now"] -= 1
+        srt = tmp_path / f"{threading.get_ident()}.srt"
+        srt.write_text("x")
+        return srt, "ar"
+
+    monkeypatch.setattr(tr, "whisper_cpp", fake_cpp)
+    stop = threading.Event()
+    stop.set()
+    tr._WHISPER_SLOT.acquire()               # another job is transcribing
+    try:
+        tr.transcribe_beside(media, tmp_path, cancel=stop)
+        raise AssertionError("expected Canceled")
+    except Canceled:
+        pass                                 # gave up waiting, didn't run Whisper
+    finally:
+        tr._WHISPER_SLOT.release()
+    assert live["max"] == 0
+    ts = [threading.Thread(target=tr.transcribe_beside, args=(media, tmp_path)) for _ in range(3)]
+    for t in ts:
+        t.start()
+    for t in ts:
+        t.join()
+    assert live["max"] == 1
