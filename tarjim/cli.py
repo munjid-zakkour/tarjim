@@ -268,9 +268,13 @@ def doctor():
         mark = typer.style("✓", fg="green") if libass else typer.style("–", fg="yellow")
         typer.echo(f"  {mark} ffmpeg libass (subtitle burning)")
         fonts = _burn.arabic_fonts_installed()
-        mark = typer.style("✓", fg="green") if fonts else typer.style("–", fg="yellow")
-        shown = ", ".join(fonts[:4]) if fonts else "none found — burned Arabic may show □□□"
-        typer.echo(f"  {mark} Arabic fonts: {shown}")
+        bundled = _burn.BUNDLED_FONTS_DIR.is_dir()
+        shown = [*(f for f in fonts if f != _burn.BUNDLED_FONT)]
+        if bundled:
+            shown.insert(0, f"{_burn.BUNDLED_FONT} (bundled)")
+        mark = typer.style("✓", fg="green") if shown else typer.style("–", fg="yellow")
+        label = ", ".join(shown[:4]) if shown else "none found — burned Arabic may show □□□"
+        typer.echo(f"  {mark} Arabic fonts: {label}")
     typer.echo(f"\n  tarjim {__version__}")
     raise typer.Exit(0 if ok else 1)
 

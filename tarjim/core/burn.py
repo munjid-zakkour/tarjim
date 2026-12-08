@@ -17,9 +17,14 @@ import subprocess
 import sys
 from pathlib import Path
 
+# Amiri (SIL OFL) ships inside the package so burning Arabic works even when no
+# Arabic font is installed system-wide; libass is pointed at it via `fontsdir`.
+BUNDLED_FONTS_DIR = Path(__file__).resolve().parent.parent / "assets" / "fonts"
+BUNDLED_FONT = "Amiri"
+
 # Default subtitle appearance. Override any key via the ``style`` argument.
 DEFAULT_STYLE: dict = {
-    "font": "Cairo",          # needs Arabic glyphs; run `tarjim doctor` to check
+    "font": BUNDLED_FONT,     # bundled Arabic font (assets/fonts); always available
     "font_size": 28,
     "font_size_top": 20,      # smaller secondary line for dual burn
     "primary_colour": "&H00FFFFFF",
@@ -186,10 +191,16 @@ def merge_dual_ass(ass_bottom, ass_top, out_ass) -> bool:
     return True
 
 
+def _ass_escape(value) -> str:
+    return str(value).replace("\\", "\\\\").replace(":", "\\:").replace("'", "\\'")
+
+
 def ass_filter_expr(ass_path) -> str:
     # shaping=complex is REQUIRED for correct Arabic letter joining and RTL.
-    p = str(ass_path).replace("\\", "\\\\").replace(":", "\\:").replace("'", "\\'")
-    return f"ass={p}:shaping=complex"
+    expr = f"ass={_ass_escape(ass_path)}:shaping=complex"
+    if BUNDLED_FONTS_DIR.is_dir():   # let libass use the bundled Amiri with no system install
+        expr += f":fontsdir={_ass_escape(BUNDLED_FONTS_DIR)}"
+    return expr
 
 
 def compute_bitrate_k(video, max_size_mb: float, audio_k: int = 160) -> int | None:
