@@ -208,6 +208,7 @@ own from any PHP code.
 
 ## Documentation
 
+- [المرجع الشامل — every command, option and UI control explained (Arabic)](docs/المرجع-الشامل.md)
 - [User guide](docs/USER_GUIDE.md) · [Architecture](docs/ARCHITECTURE.md) · [How it was built](docs/HOW_IT_WAS_BUILT.md)
 - [Strengths & weaknesses](docs/STRENGTHS_WEAKNESSES.md) · [Security](SECURITY.md) · [Threat model](docs/security/THREAT_MODEL.md)
 - [Business](docs/BUSINESS.md) · [Contributing](CONTRIBUTING.md) · [Legal](LEGAL.md) · [Disclaimer](DISCLAIMER.md)
