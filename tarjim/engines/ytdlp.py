@@ -15,14 +15,16 @@ import shutil
 import subprocess
 from pathlib import Path
 
-from ..security import engine_args, guard_url, sanitize_filename, validate_clip
+from ..security import engine_args, guard_url, is_within_root, sanitize_filename, validate_clip
 from .base import EngineResult, ProgressEvent
 
 # [download]  42.3% of   10.00MiB at    1.20MiB/s ETA 00:05
 _PROG = re.compile(r"\[download\]\s+([\d.]+)%(?:.*?at\s+([\d.]+\S+/s))?(?:.*?ETA\s+([\d:]+))?")
-_DEST = re.compile(r"\[download\] Destination:\s+(.+)")
-_MERGE = re.compile(r'\[Merger\] Merging formats into\s+"(.+)"')
-_ALREADY = re.compile(r"\[download\]\s+(.+) has already been downloaded")
+# Output paths. Anchored to yt-dlp's own line prefixes; any [download]/[ExtractAudio]/
+# [VideoConvertor]/[SplitChapters] "Destination:" counts (the convertor line has text before it).
+_DEST = re.compile(r"^\[\w+\][^\n]*?Destination:\s+(.+)$")
+_MERGE = re.compile(r'^\[Merger\] Merging formats into\s+"(.+)"$')
+_ALREADY = re.compile(r"^\[download\]\s+(.+) has already been downloaded$")
 
 
 class YtDlpEngine:
@@ -52,12 +54,6 @@ class YtDlpEngine:
         if opts.get("audio_only"):
             flags += ["-x", "--audio-format", str(opts.get("audio_format") or "mp3"),
                       "--audio-quality", "0"]
-
-        # Anti-bot: PO token + raw extractor-args (e.g. the bgutil-pot provider).
-        if opts.get("po_token"):
-            flags += ["--extractor-args", f"youtube:po_token={opts['po_token']}"]
-        if opts.get("extractor_args"):
-            flags += ["--extractor-args", str(opts["extractor_args"])]
 
         # Subtitles (Tarjim heritage). Burning needs SRT sidecars next to the
         # video, so it forces --write-subs --convert-subs srt regardless of embed.
@@ -165,6 +161,13 @@ class YtDlpEngine:
         if opts.get("proxy"):
             flags += ["--proxy", str(opts["proxy"])]
             redacted += ["--proxy", "***"]
+        # Anti-bot: PO token + raw extractor-args (e.g. the bgutil-pot provider) are secrets too.
+        if opts.get("po_token"):
+            flags += ["--extractor-args", f"youtube:po_token={opts['po_token']}"]
+            redacted += ["--extractor-args", "youtube:po_token=***"]
+        if opts.get("extractor_args"):
+            flags += ["--extractor-args", str(opts["extractor_args"])]
+            redacted += ["--extractor-args", "***"]
         argv = engine_args(flags, [url])
         redacted_argv = engine_args(redacted, [url])
         return argv, " ".join(redacted_argv)
@@ -211,7 +214,9 @@ class YtDlpEngine:
                 if mm:
                     files.append(mm.group(1).strip())
         code = proc.wait()
-        files = list(dict.fromkeys(f for f in files if Path(f).exists()))
+        # Only real files inside out_dir: a hostile title can't point the job at other paths.
+        files = list(dict.fromkeys(f for f in files
+                                   if Path(f).is_file() and is_within_root(f, [out_dir])))
         if code == 0:
             return EngineResult(ok=True, files=files, error="; ".join(sub_warn)[:500],
                                 cmd_redacted=cmd_redacted)

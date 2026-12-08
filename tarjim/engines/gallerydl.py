@@ -9,7 +9,7 @@ import shutil
 import subprocess
 from pathlib import Path
 
-from ..security import engine_args, guard_url
+from ..security import engine_args, guard_url, is_within_root
 from .base import EngineResult, ProgressEvent
 
 
@@ -66,7 +66,7 @@ class GalleryDlEngine:
                 return EngineResult(ok=False, error="canceled", cmd_redacted=cmd_redacted)
             # gallery-dl prints one path per downloaded file.
             cand = line.strip().lstrip("| ").strip()
-            if cand and Path(cand).exists() and Path(cand).is_file():
+            if cand and Path(cand).is_file() and is_within_root(cand, [out_dir]):
                 files.append(cand)
             if on_progress and files:
                 on_progress(ProgressEvent(stage="downloading", raw=line))

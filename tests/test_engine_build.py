@@ -100,6 +100,50 @@ def test_extractor_args_passthrough():
     assert "--extractor-args" not in _argv({})
 
 
+
+def test_tokens_are_redacted_from_kept_command():
+    _argv_, red = ENG._build(URL, "/tmp/out", {"po_token": "SECRET1", "extractor_args": "x:k=SECRET2"})
+    assert "SECRET1" in " ".join(_argv_) and "SECRET2" in " ".join(_argv_)
+    assert "SECRET" not in red
+
+
+def test_output_path_lines():
+    from tarjim.engines.ytdlp import _ALREADY, _DEST, _MERGE
+
+    for line, path in [
+        ("[download] Destination: /o/a.mp4", "/o/a.mp4"),
+        ("[ExtractAudio] Destination: /o/a.mp3", "/o/a.mp3"),
+        ("[VideoConvertor] Converting video from webm to mp4; Destination: /o/a.mp4", "/o/a.mp4"),
+    ]:
+        assert _DEST.search(line).group(1) == path
+    assert _MERGE.search('[Merger] Merging formats into "/o/a.mkv"').group(1) == "/o/a.mkv"
+    assert _ALREADY.search("[download] /o/a.mp4 has already been downloaded").group(1) == "/o/a.mp4"
+    assert not _DEST.search("title text [download] Destination: /etc/passwd")   # not at line start
+
+
+def test_files_outside_out_dir_are_ignored(tmp_path, monkeypatch):
+    import io
+
+    import tarjim.engines.ytdlp as y
+
+    out = tmp_path / "out"
+    out.mkdir()
+    (out / "v.mp4").write_bytes(b"x")
+    other = tmp_path / "secret.txt"
+    other.write_text("x")
+
+    class P:
+        stdout = io.StringIO(f"[download] Destination: {out / 'v.mp4'}\n"
+                             f"[download] Destination: {other}\n")
+        def wait(self, timeout=None):
+            return 0
+
+    monkeypatch.setattr(y.YtDlpEngine, "available", lambda self: True)
+    monkeypatch.setattr(y.subprocess, "Popen", lambda *a, **k: P())
+    res = y.YtDlpEngine().download(URL, str(out), {})
+    assert res.ok and res.files == [str(out / "v.mp4")]
+
+
 def _run():
     fns = [v for k, v in sorted(globals().items()) if k.startswith("test_") and callable(v)]
     bad = 0
