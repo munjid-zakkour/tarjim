@@ -71,6 +71,7 @@ class Job:
     error: str = ""
     created_at: float = field(default_factory=time.time)
     updated_at: float = field(default_factory=time.time)
+    opts: dict = field(default_factory=dict)  # download options, so resume/retry keep them
 
     def transition(self, to: JobState) -> Job:
         to = JobState(to)
@@ -98,4 +99,5 @@ class Job:
         d = dict(d)
         d["state"] = JobState(d.get("state", "queued"))
         d.setdefault("files", [])
-        return cls(**d)
+        d.setdefault("opts", {})
+        return cls(**{k: v for k, v in d.items() if k in cls.__dataclass_fields__})

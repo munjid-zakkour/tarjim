@@ -13,6 +13,7 @@ BUILTIN: dict[str, dict] = {
     "social":   {"burn": True, "crf": 21, "max_height": 1080},                            # burned-in
     "whatsapp": {"burn": True, "crf": 26, "max_height": 720, "max_size": 64},             # small file
     "study":    {"embed_subs": True, "burn": True, "crf": 20, "max_height": 1080},        # soft + burned
+    "coursera": {"embed_subs": True, "burn": True, "hwaccel": "auto", "dual": "ar+en"},  # lectures
 }
 
 NOTES: dict[str, str] = {
@@ -21,6 +22,7 @@ NOTES: dict[str, str] = {
     "social": "social platforms, burned-in subtitles",
     "whatsapp": "small file (≤64MB), burned-in",
     "study": "two tracks: soft + burned",
+    "coursera": "lectures: ar+en tracks + burned copy, hardware encode (add --number)",
 }
 
 

@@ -48,7 +48,8 @@ CREATE TABLE IF NOT EXISTS jobs (
   engine_cmd_redacted TEXT DEFAULT '',
   error TEXT DEFAULT '',
   created_at REAL NOT NULL,
-  updated_at REAL NOT NULL
+  updated_at REAL NOT NULL,
+  opts_json TEXT DEFAULT '{}'
 );
 CREATE INDEX IF NOT EXISTS idx_jobs_state ON jobs(state);
 CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT);
@@ -66,7 +67,7 @@ CREATE TABLE IF NOT EXISTS presets (
 
 _COLS = ["id", "url", "kind", "state", "format_sel", "progress", "speed", "eta",
          "out_dir", "files_json", "engine", "engine_cmd_redacted", "error",
-         "created_at", "updated_at"]
+         "created_at", "updated_at", "opts_json"]
 
 
 class Store:
@@ -89,6 +90,9 @@ class Store:
                 pass  # another connection set it at the same time
         self.conn.execute("PRAGMA foreign_keys=ON")
         self.conn.executescript(_SCHEMA)
+        cols = {r[1] for r in self.conn.execute("PRAGMA table_info(jobs)")}
+        if "opts_json" not in cols:  # migrate databases created before job options were kept
+            self.conn.execute("ALTER TABLE jobs ADD COLUMN opts_json TEXT DEFAULT '{}'")
         self.conn.commit()
 
     # ---- jobs -------------------------------------------------------------
@@ -96,12 +100,14 @@ class Store:
     def _to_row(job: Job) -> dict:
         d = job.to_dict()
         d["files_json"] = json.dumps(d.pop("files"), ensure_ascii=False)
+        d["opts_json"] = json.dumps(d.pop("opts"), ensure_ascii=False, default=str)
         return {k: d[k] for k in _COLS}
 
     @staticmethod
     def _from_row(row: sqlite3.Row) -> Job:
         d = dict(row)
         d["files"] = json.loads(d.pop("files_json") or "[]")
+        d["opts"] = json.loads(d.pop("opts_json", None) or "{}")
         return Job.from_dict(d)
 
     def save(self, job: Job) -> Job:

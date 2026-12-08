@@ -28,7 +28,7 @@ class HttpEngine:
         name = opts.get("name") or url_base or "download"
         if not os.path.splitext(name)[1]:
             name += url_ext or ".bin"
-        return sanitize_filename(name)
+        return sanitize_filename(str(opts.get("name_prefix") or "") + name)
 
     def download(self, url, out_dir, opts, on_progress=None, cancel=None) -> EngineResult:
         try:

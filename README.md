@@ -105,6 +105,25 @@ tarjim web                               # open the local Web UI
 tarjim doctor                            # check yt-dlp / ffmpeg
 ```
 
+### Coming from vidsub
+
+Every vidsub command and flag works in Tarjim (`tarjim URL` is short for `tarjim get URL`):
+
+| vidsub | Tarjim |
+|---|---|
+| `-m soft\|hard\|both\|auto` | same (`auto`: soft track; no subtitles → Whisper + burn) |
+| `--dual ar+en,ar+fr` | same — merged bilingual track(s), selectable; with `hard` the first pair is burned |
+| `-l`, `-q`, `-j`, `-a`, `--hw`, `--direct`, `--clip`, `--crf`, `--max-size` | same |
+| `--font --font-size --font-size-top --primary-colour --outline-colour --outline --shadow --margin-v` | same |
+| `--auto-subs` / `--no-auto-subs` (make Arabic) | `--ensure-arabic` / `--no-ensure-arabic` (`--auto-subs` here = YouTube auto-captions) |
+| `--profile`, `--preset` | `--preset` / `--profile` (built-ins incl. `coursera`; save your own with `--save-preset`) |
+| `--no-archive` | `--archive/--no-archive` (default: `tarjim config archive`) |
+| `--number --start-number --parallel` | on `playlist`, `batch`, `course` (which also take every `get` option) |
+| `--keep` | always — SRT sidecars stay next to the video |
+| `preview`, `stylecard`, `fonts`, `history --stats`, `profiles`, `selftest` | same commands |
+| `subs URL` (subtitles only) | `tarjim preview` / the Web UI subtitle editor (`tarjim subs` = subscriptions) |
+| config file defaults | `tarjim config` (`notify`, `archive`, `default_preset`, `ensure_arabic`) |
+
 ### Auto Arabic subtitles
 
 `--ensure-arabic` (or the *Auto Arabic subtitles* checkbox in the Web UI, which starts from the

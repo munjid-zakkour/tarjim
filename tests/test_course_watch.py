@@ -43,6 +43,9 @@ def test_course_command_dispatches_each_lecture(tmp_path, monkeypatch):
         id = "j"
 
     class FakeStore:
+        def get_setting(self, key, default=None):
+            return default
+
         def get(self, _id):
             class J:
                 def to_dict(self):

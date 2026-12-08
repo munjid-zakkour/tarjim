@@ -36,11 +36,36 @@ def _sidecars(video: Path) -> dict[str, Path]:
     """The video's .srt sidecars by language (first file per language wins)."""
     by_lang: dict[str, Path] = {}
     for s in sorted(video.parent.glob(glob.escape(video.stem) + "*.srt")):
+        if "+" in s.name[len(video.stem):]:  # a merged bilingual track we made (--dual)
+            continue
         by_lang.setdefault(_sub_lang_of(s), s)
     return by_lang
 
 
 _TRUE = {"on", "1", "true", "yes"}
+
+# Options that change subtitle content/tracks after download: with --embed-subs
+# Tarjim then muxes the processed tracks itself instead of letting yt-dlp embed raw ones.
+_SUB_PROCESSING = ("burn", "clean_subs", "sub_offset", "ar_normalize", "ar_digits", "translate",
+                   "sub_file", "dual", "whisper", "auto_burn", "ensure_arabic")
+
+
+def needs_self_mux(opts: dict) -> bool:
+    return bool(opts.get("embed_subs")) and any(opts.get(k) for k in _SUB_PROCESSING)
+
+
+def parse_pairs(spec) -> list[tuple[str, str]]:
+    """'ar+en,ar+fr' -> [('ar','en'), ('ar','fr')]; True -> [('ar','en')]."""
+    if not spec:
+        return []
+    if spec is True:
+        return [("ar", "en")]
+    out = []
+    for part in str(spec).split(","):
+        a, sep, b = part.strip().lower().partition("+")
+        if sep and a and b:
+            out.append((a, b))
+    return out
 
 
 def _load_sub_file(spec: str, dest_dir: str) -> tuple[str, Path] | None:
@@ -116,6 +141,11 @@ class Orchestrator:
     def run(self, job: Job, opts: dict, on_progress=None, cancel=None) -> Job:
         if "ensure_arabic" not in opts:  # explicit per-run choice wins over `tarjim config`
             opts = {**opts, "ensure_arabic": (self.store.get_setting("ensure_arabic") or "") in _TRUE}
+        # kept for resume/retry; secrets (proxy credentials, tokens) are never stored
+        job.opts = {k: v for k, v in opts.items()
+                    if not k.startswith("_") and k not in ("proxy", "po_token", "ensure_arabic")}
+        if needs_self_mux(opts):
+            opts = {**opts, "_self_mux": True}
         engine = self.select_engine(job.url, opts)
         job.engine = engine.name
         try:
@@ -151,13 +181,13 @@ class Orchestrator:
                         job.error = warning
                 except Exception as e:  # noqa: BLE001 (best-effort: never fail the download)
                     job.error = f"no Arabic subtitles: {e}"
-            if opts.get("burn"):
+            if (opts.get("burn") or opts.get("_self_mux") or opts.get("auto_burn")
+                    or opts.get("dual")):
                 try:
-                    burned = self._burn(res.files, opts)
-                    if burned:
-                        job.files = job.files + [burned]
-                except Exception as e:  # noqa: BLE001 (burn is best-effort post-processing)
-                    job.error = f"burn failed: {e}"
+                    burned, added = self._subtitles(res.files, opts)
+                    job.files = job.files + added + ([burned] if burned else [])
+                except Exception as e:  # noqa: BLE001 (best-effort post-processing)
+                    job.error = f"subtitles failed: {e}"
             self.store.save(job)
             job.transition(JobState.COMPLETED)
             self.store.save(job)
@@ -214,9 +244,63 @@ class Orchestrator:
         return added, (f"no Arabic subtitles: offline translation {frm}→ar unavailable — "
                        f"pip install 'tarjim[translate]' and install the argos {frm}→ar model")
 
-    def _burn(self, files: list[str], opts: dict) -> str | None:
-        """Burn subtitles into the downloaded video (Arabic shaping). Returns the
-        burned file path, or None if there is no video or no usable subtitle."""
+    def _tracks(self, video: Path, opts: dict, scratch: str) -> tuple[dict[str, Path], bool, list[str]]:
+        """Subtitle tracks for ``video`` by language, ready to mux or burn (Arabic first).
+
+        Sidecars, then ``--sub-file`` overrides, then Whisper when nothing exists
+        (``--whisper`` / mode auto), then ``--translate``; clean/offset/normalize are
+        applied to scratch COPIES so the downloaded sidecars stay intact.
+        Returns (tracks, whisper_was_used, new sidecar files).
+        """
+        import shutil
+
+        from . import subs as subs_mod
+
+        by_lang = _sidecars(video)
+        sf = opts.get("sub_file")
+        for spec in (sf if isinstance(sf, list) else [sf] if sf else []):
+            loaded = _load_sub_file(str(spec), scratch)
+            if loaded:
+                by_lang[loaded[0]] = loaded[1]
+        whispered, created = False, []
+        if not by_lang and (opts.get("whisper") or opts.get("auto_burn")):
+            wlang = opts.get("whisper_lang") or "ar"
+            try:
+                from .transcribe import run_transcribe
+                res = run_transcribe(str(video), out_dir=str(video.parent), lang=wlang,
+                                     model=opts.get("whisper_model") or "base")
+                if res.get("ok") and res.get("subtitles"):
+                    by_lang[wlang] = Path(res["subtitles"][0])
+                    whispered = True
+                    created.append(res["subtitles"][0])
+            except (RuntimeError, OSError):
+                pass  # whisperx missing / failed -> no generated track
+        tgt = (opts.get("translate") or "").lower()
+        if by_lang and tgt and tgt not in by_lang:  # offline, machine quality; kept as a sidecar
+            srcl, srcp = next(iter(by_lang.items()))
+            dst = video.with_name(f"{video.stem}.{tgt}.srt")
+            if subs_mod.translate_file(srcp, dst, srcl if srcl != "und" else "en", tgt):
+                by_lang[tgt] = dst
+                created.append(str(dst))
+        if (opts.get("clean_subs") or opts.get("sub_offset")
+                or opts.get("ar_normalize") or opts.get("ar_digits")):
+            for lang, sp in list(by_lang.items()):
+                dst = Path(scratch) / f"prep_{lang}_{Path(sp).name}"
+                shutil.copy2(sp, dst)
+                if opts.get("clean_subs"):
+                    subs_mod.clean_file(dst)
+                if opts.get("sub_offset"):
+                    subs_mod.shift_file(dst, float(opts["sub_offset"]))
+                if opts.get("ar_normalize") or opts.get("ar_digits"):
+                    subs_mod.transform_file(dst, normalize=bool(opts.get("ar_normalize")),
+                                            digits=bool(opts.get("ar_digits")))
+                by_lang[lang] = dst
+        ordered = dict(sorted(by_lang.items(), key=lambda kv: kv[0] != "ar"))
+        return ordered, whispered, created
+
+    def _subtitles(self, files: list[str], opts: dict) -> tuple[str | None, list[str]]:
+        """Subtitle post-processing: merged bilingual tracks (--dual), soft muxing
+        (``_self_mux``) and burning. Returns (burned file or None, new sidecar files)."""
         import shutil
         import tempfile
 
@@ -225,69 +309,34 @@ class Orchestrator:
 
         video = _find_video(files)
         if not video:
-            return None
-
+            return None, []
         scratch = tempfile.mkdtemp(prefix="tarjim_sub_")
         try:
-            by_lang = _sidecars(video)
-            # external subtitle(s) (--sub-file / course subs) override same-lang platform subs
-            sf = opts.get("sub_file")
-            for spec in (sf if isinstance(sf, list) else [sf] if sf else []):
-                loaded = _load_sub_file(str(spec), scratch)
-                if loaded:
-                    by_lang[loaded[0]] = loaded[1]
-            if not by_lang and opts.get("whisper"):
-                wlang = opts.get("whisper_lang") or "ar"
-                try:
-                    from .transcribe import run_transcribe
-                    res = run_transcribe(str(video), out_dir=str(video.parent), lang=wlang,
-                                         model=opts.get("whisper_model") or "base")
-                    if res.get("ok") and res.get("subtitles"):
-                        by_lang[wlang] = Path(res["subtitles"][0])
-                except (RuntimeError, OSError):
-                    pass  # whisperx missing / failed -> just skip burning
+            by_lang, whispered, added = self._tracks(video, opts, scratch)
             if not by_lang:
-                return None
-
-            # Offline translation into a missing target language (machine quality).
-            tgt = (opts.get("translate") or "").lower()
-            if tgt and tgt not in by_lang:
-                srcl, srcp = next(iter(by_lang.items()))
-                dst = Path(scratch) / f"tr.{tgt}.srt"
-                if subs_mod.translate_file(srcp, dst, srcl if srcl != "und" else "en", tgt):
-                    by_lang[tgt] = dst
+                return None, []
+            merged: list[tuple[str, Path]] = []
+            for l1, l2 in parse_pairs(opts.get("dual")):
+                if l1 in by_lang and l2 in by_lang:
+                    dst = video.with_name(f"{video.stem}.{l1}+{l2}.srt")
+                    subs_mod.merge_files(by_lang[l1], by_lang[l2], dst)
+                    added.append(str(dst))
+                    merged.append((f"{l1}+{l2}", dst))
+            if opts.get("_self_mux") and not burn_mod.mux_subs(video, [*by_lang.items(), *merged]):
+                raise RuntimeError("could not add the subtitle tracks to the video")
+            if not (opts.get("burn") or (opts.get("auto_burn") and whispered)):
+                return None, added
 
             def pick(lang: str | None):
                 if lang and lang in by_lang:
                     return by_lang[lang]
                 return by_lang.get("ar") or next(iter(by_lang.values()))
 
-            primary = pick(opts.get("burn_lang"))
-            secondary = None
-            dual = opts.get("dual_burn")
-            if dual and "+" in str(dual):
-                l1, l2 = (p.strip().lower() for p in str(dual).split("+", 1))
+            primary, secondary = pick(opts.get("burn_lang")), None
+            pairs = parse_pairs(opts.get("dual_burn")) or parse_pairs(opts.get("dual"))[:1]
+            if pairs:  # first language bottom, second on top
+                l1, l2 = pairs[0]
                 primary, secondary = by_lang.get(l1) or primary, by_lang.get(l2)
-
-            # Preprocess on COPIES so the user's downloaded .srt sidecars stay intact.
-            if (opts.get("clean_subs") or opts.get("sub_offset")
-                    or opts.get("ar_normalize") or opts.get("ar_digits")):
-                def _prep(sp):
-                    if sp is None:
-                        return None
-                    dst = Path(scratch) / f"prep_{Path(sp).name}"
-                    shutil.copy2(sp, dst)
-                    if opts.get("clean_subs"):
-                        subs_mod.clean_file(dst)
-                    if opts.get("sub_offset"):
-                        subs_mod.shift_file(dst, float(opts["sub_offset"]))
-                    if opts.get("ar_normalize") or opts.get("ar_digits"):
-                        subs_mod.transform_file(dst, normalize=bool(opts.get("ar_normalize")),
-                                                digits=bool(opts.get("ar_digits")))
-                    return dst
-
-                primary, secondary = _prep(primary), _prep(secondary)
-
             out_path = video.with_name(f"{video.stem}.burned.mp4")
             ok = burn_mod.burn_subtitles(
                 video, primary, out_path,
@@ -296,9 +345,14 @@ class Orchestrator:
                 max_size_mb=(float(opts["max_size"]) if opts.get("max_size") else None),
                 secondary_srt=secondary,
             )
-            return str(out_path) if ok and out_path.exists() else None
+            return (str(out_path) if ok and out_path.exists() else None), added
         finally:
             shutil.rmtree(scratch, ignore_errors=True)
+
+    def _burn(self, files: list[str], opts: dict) -> str | None:
+        """Burn subtitles into the downloaded video (Arabic shaping). Returns the
+        burned file path, or None if there is no video or no usable subtitle."""
+        return self._subtitles(files, {**opts, "burn": True, "_self_mux": False})[0]
 
     def resume_all(self, opts: dict, on_progress=None) -> list[Job]:
         done = []
@@ -311,7 +365,7 @@ class Orchestrator:
             elif job.state == JobState.FAILED:
                 job.transition(JobState.QUEUED)
                 self.store.save(job)
-            done.append(self.run(job, opts, on_progress=on_progress))
+            done.append(self.run(job, {**job.opts, **opts}, on_progress=on_progress))
         return done
 
     def delete(self, job_id: str, with_files: bool = False, permanent: bool = False) -> bool:

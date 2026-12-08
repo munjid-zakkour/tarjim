@@ -12,6 +12,7 @@ ASS colours are **BGR**, not RGB: ``&HAABBGGRR``. White is ``&H00FFFFFF``.
 """
 from __future__ import annotations
 
+import functools
 import os
 import subprocess
 import sys
@@ -213,6 +214,8 @@ def compute_bitrate_k(video, max_size_mb: float, audio_k: int = 160) -> int | No
 
 
 def _encoder_args(crf: int, hwaccel: str | None, bitrate_k: int | None) -> list[str]:
+    if str(hwaccel).lower() == "auto":
+        hwaccel = detect_hwaccel()
     hw = _HWENC.get(str(hwaccel).lower(), "") if hwaccel else ""
     if bitrate_k:
         if hw:
@@ -262,3 +265,113 @@ def burn_subtitles(video, srt, out_path, *, style: dict | None = None, crf: int 
         for f in (work / "_tarjim_burn.ass", work / "_tarjim_burn_top.ass",
                   work / "_tarjim_burn_dual.ass"):
             f.unlink(missing_ok=True)
+
+
+@functools.lru_cache(maxsize=1)
+def detect_hwaccel() -> str:
+    """The first hardware H.264 backend that actually encodes here ('' if none).
+
+    Listed encoders can still fail (no GPU/driver), so each candidate encodes one
+    tiny test frame; the answer is cached for the process.
+    """
+    try:
+        listed = subprocess.run(["ffmpeg", "-hide_banner", "-encoders"],
+                                capture_output=True, text=True, timeout=20).stdout
+    except (OSError, subprocess.SubprocessError):
+        return ""
+    order = ("videotoolbox",) if sys.platform == "darwin" else ("nvenc", "qsv", "vaapi", "amf")
+    for hw in order:
+        if _HWENC[hw] in listed and _ffmpeg(
+                "-f", "lavfi", "-i", "color=s=256x144:d=0.1", "-frames:v", "1",
+                "-c:v", _HWENC[hw], "-f", "null", "-") == 0:
+            return hw
+    return ""
+
+
+# ISO 639-1 -> 639-2 for the container language tag (players show these names).
+_ISO3 = {"ar": "ara", "en": "eng", "fr": "fre", "de": "ger", "es": "spa", "tr": "tur",
+         "zh": "chi", "ru": "rus", "fa": "per", "ur": "urd", "id": "ind", "ms": "may",
+         "it": "ita", "pt": "por", "ja": "jpn", "ko": "kor", "hi": "hin", "nl": "dut"}
+
+
+def mux_subs(video, tracks: list[tuple[str, Path]]) -> bool:
+    """Add subtitle files to ``video`` as selectable (soft) tracks, in place.
+
+    Streams are copied (no re-encode). ``tracks`` is [(lang, srt_path)]; a lang like
+    ``ar+en`` (a merged bilingual track) is tagged with its first language and titled.
+    """
+    video = Path(video)
+    if not tracks:
+        return True
+    codec = {".mkv": "srt", ".webm": "webvtt"}.get(video.suffix.lower(), "mov_text")
+    tmp = video.with_name(f".{video.stem}.mux{video.suffix}")
+    args: list[str] = ["-i", str(video)]
+    for _lang, path in tracks:
+        args += ["-i", str(path)]
+    args += ["-map", "0:v?", "-map", "0:a?"]
+    for i in range(len(tracks)):
+        args += ["-map", f"{i + 1}:0"]
+    args += ["-c", "copy", "-c:s", codec]
+    for i, (lang, _path) in enumerate(tracks):
+        first = lang.split("+", 1)[0].lower()
+        args += [f"-metadata:s:s:{i}", f"language={_ISO3.get(first, first)}",
+                 f"-metadata:s:s:{i}", f"title={lang.upper()}"]
+    args += ["-disposition:s:0", "default"]
+    if codec == "mov_text":
+        args += ["-movflags", "+faststart"]
+    if _ffmpeg(*args, str(tmp)) != 0 or not tmp.exists():
+        tmp.unlink(missing_ok=True)
+        return False
+    os.replace(tmp, video)
+    return True
+
+
+SAMPLE_AR = "مرحباً بكم — هذا نصٌّ تجريبيٌّ للمعاينة"
+SAMPLE_EN = "Preview — check the font, size and colours"
+
+
+def _write_srt(path: Path, text: str) -> Path:
+    path.write_text(f"1\n00:00:00,000 --> 00:00:05,000\n{text}\n", encoding="utf-8")
+    return path
+
+
+def _styled_ass(work: Path, primary_srt, style: dict | None, secondary_srt=None) -> Path | None:
+    """SRT(s) -> the styled (optionally dual) ASS file used for burns and previews."""
+    main = work / "p.ass"
+    if not srt_to_ass(primary_srt, main, style, style_name="Bottom", alignment=2):
+        return None
+    if secondary_srt is None:
+        return main
+    top, dual = work / "t.ass", work / "d.ass"
+    size = {**DEFAULT_STYLE, **(style or {})}["font_size_top"]
+    if (srt_to_ass(secondary_srt, top, style, style_name="Top", alignment=8, size=size, margin_v=16)
+            and merge_dual_ass(main, top, dual)):
+        return dual
+    return main
+
+
+def render_style_card(out_png, style: dict | None = None, *, ar_text: str | None = None,
+                      en_text: str | None = None, dual: bool = False) -> bool:
+    """One 1280x720 frame showing the subtitle style with sample text — no network,
+    catches empty-box fonts, wrong colours and bad positions before a full encode."""
+    import tempfile
+    with tempfile.TemporaryDirectory(prefix="tarjim_card_") as td:
+        work = Path(td)
+        ar = _write_srt(work / "s.ar.srt", ar_text or SAMPLE_AR)
+        en = _write_srt(work / "s.en.srt", en_text or SAMPLE_EN) if dual else None
+        ass = _styled_ass(work, ar, style, en)
+        return bool(ass) and _ffmpeg(
+            "-f", "lavfi", "-i", "color=c=0x1e1e2e:s=1280x720:d=1",
+            "-vf", ass_filter_expr(ass), "-frames:v", "1", str(out_png)) == 0 \
+            and Path(out_png).exists()
+
+
+def render_frame(source: str, at_sec: float, out_png, primary_srt, style: dict | None = None,
+                 secondary_srt=None) -> bool:
+    """Burn the subtitle onto ONE frame of ``source`` (a file or a media URL) at ``at_sec``."""
+    import tempfile
+    with tempfile.TemporaryDirectory(prefix="tarjim_prev_") as td:
+        ass = _styled_ass(Path(td), primary_srt, style, secondary_srt)
+        return bool(ass) and _ffmpeg(
+            "-ss", f"{max(at_sec, 0):.2f}", "-i", str(source), "-vf", ass_filter_expr(ass),
+            "-frames:v", "1", str(out_png)) == 0 and Path(out_png).exists()

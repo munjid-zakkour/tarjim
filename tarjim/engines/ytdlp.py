@@ -46,6 +46,8 @@ class YtDlpEngine:
     def _build(self, url: str, out_dir: str, opts: dict):
         # Honour a custom output name (-n/--name); else yt-dlp's title [id] template.
         stem = sanitize_filename(opts["name"]) if opts.get("name") else "%(title)s [%(id)s]"
+        if opts.get("name_prefix"):  # --number: "01 - Title [id]"
+            stem = sanitize_filename(str(opts["name_prefix"])) + " " + stem
         tmpl = str(Path(out_dir) / f"{stem}.%(ext)s")
         flags = [self.binary, "--newline", "--continue", "--ignore-config", "-o", tmpl]
         if opts.get("no_playlist", True):
@@ -57,7 +59,8 @@ class YtDlpEngine:
             flags += ["-f", (f"bv*[height<={h}][ext=mp4]+ba[ext=m4a]/"
                              f"bv*[height<={h}]+ba/b[height<={h}]/b")]
         if opts.get("audio_only"):
-            flags += ["-x", "--audio-format", str(opts.get("audio_format", "mp3"))]
+            flags += ["-x", "--audio-format", str(opts.get("audio_format") or "mp3"),
+                      "--audio-quality", "0"]
 
         # Anti-bot: PO token + raw extractor-args (e.g. the bgutil-pot provider).
         if opts.get("po_token"):
@@ -69,7 +72,9 @@ class YtDlpEngine:
         # video, so it forces --write-subs --convert-subs srt regardless of embed.
         # --ensure-arabic needs them too (an existing caption is translated, not re-transcribed).
         burn = opts.get("burn")
-        srt = burn or opts.get("ensure_arabic")
+        # _self_mux: Tarjim post-processes the subtitles (clean/translate/dual...) and
+        # muxes them itself, so yt-dlp only writes the SRT sidecars.
+        srt = burn or opts.get("ensure_arabic") or opts.get("_self_mux")
         if opts.get("subtitles") or opts.get("embed_subs") or opts.get("sub_langs") or srt:
             default_langs = "ar.*,en.*" if srt else "all"
             flags += ["--sub-langs", str(opts.get("sub_langs") or default_langs)]
@@ -77,7 +82,8 @@ class YtDlpEngine:
                 flags.append("--write-auto-subs")
             if srt:
                 flags += ["--write-subs", "--convert-subs", "srt"]
-                if opts.get("embed_subs") and not burn:  # with --write-subs yt-dlp keeps the sidecars
+                if opts.get("embed_subs") and not burn and not opts.get("_self_mux"):
+                    # with --write-subs yt-dlp keeps the sidecars
                     flags.append("--embed-subs")
             else:
                 flags.append("--embed-subs" if opts.get("embed_subs") else "--write-subs")
@@ -114,9 +120,12 @@ class YtDlpEngine:
 
         # Hardware encoding + loudness normalization (EBU R128) via recode.
         conv: list[str] = []
-        if opts.get("hwaccel"):
-            hw = str(opts["hwaccel"]).lower()
-            conv += ["-c:v", _HWENC.get(hw, str(opts["hwaccel"]))]
+        hw = str(opts.get("hwaccel") or "").lower()
+        if hw == "auto":
+            from ..core.burn import detect_hwaccel
+            hw = detect_hwaccel()
+        if hw:
+            conv += ["-c:v", _HWENC.get(hw, hw)]
         if opts.get("loudnorm"):
             conv += ["-af", "loudnorm"]
         if conv:
@@ -138,6 +147,8 @@ class YtDlpEngine:
             frags = 4
         if frags:
             flags += ["--concurrent-fragments", str(int(frags))]
+        if opts.get("archive"):  # skip anything already downloaded (recorded after success)
+            flags += ["--download-archive", str(opts["archive"])]
         if opts.get("limit_rate"):
             flags += ["--limit-rate", str(opts["limit_rate"])]
 
