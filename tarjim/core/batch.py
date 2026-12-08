@@ -5,8 +5,10 @@ run at once without sharing a connection.
 """
 from __future__ import annotations
 
+import posixpath
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
+from urllib.parse import urlsplit
 
 from ..store import Store
 from .orchestrator import Orchestrator
@@ -51,12 +53,22 @@ def number_prefix(i: int, start: int, total: int) -> str:
     return f"{start + i:0{max(2, len(str(start + total - 1)))}d} - "
 
 
-def number_shared_names(opts_list: list[dict], start: int = 1) -> list[dict]:
-    """Items that would share one output name (``-n`` on several URLs) get their position
-    as a prefix (01 - …), so they don't overwrite each other. Changes and returns the list."""
-    seen = Counter(o.get("name") for o in opts_list if o.get("name"))
-    for i, o in enumerate(opts_list):
-        if seen[o.get("name")] > 1 and not o.get("name_prefix"):
+def _file_key(url) -> str:
+    """'https://cdn/a/video.mp4?sig=1' -> 'video.mp4' for a direct file link (it names the
+    output), '' for a page URL such as YouTube's 'watch' (yt-dlp names those by title)."""
+    base = posixpath.basename(urlsplit(str(url or "")).path)
+    return base.lower() if posixpath.splitext(base)[1] else ""
+
+
+def number_shared_names(opts_list: list[dict], start: int = 1, urls=None) -> list[dict]:
+    """Items that would share one output name (``-n`` on several URLs, or direct links
+    ending in the same file name) get their position as a prefix (01 - …), so they don't
+    overwrite each other. Changes and returns the list."""
+    urls = list(urls) if urls is not None else [None] * len(opts_list)
+    keys = [o.get("name") or _file_key(u) for o, u in zip(opts_list, urls, strict=True)]
+    seen = Counter(k for k in keys if k)
+    for i, (o, k) in enumerate(zip(opts_list, keys, strict=True)):
+        if k and seen[k] > 1 and not o.get("name_prefix"):
             o["name_prefix"] = number_prefix(i, start, len(opts_list))
     return opts_list
 
@@ -74,7 +86,7 @@ def download_many(db_path, out_dir: str, urls, opts=None, max_workers: int = 3,
     if number_start is not None:
         for i, o in enumerate(per):
             o["name_prefix"] = number_prefix(i, number_start, len(urls))
-    number_shared_names(per)
+    number_shared_names(per, urls=urls)
 
     def work(i: int, url: str) -> dict:
         o = per[i]

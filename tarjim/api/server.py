@@ -194,7 +194,10 @@ def _expand(kind: str, data: dict) -> list[tuple[str, dict]]:
             # web: only lang=http(s) URL pairs, never local paths
             sf = [s for s in lecture_subs(lec) if is_lang(s.partition("=")[0])
                   and _HTTP.fullmatch(s.partition("=")[2])]
-            out.append((lecture_url(lec), {"sub_file": sf, "burn": True} if sf else {}))
+            o = {"sub_file": sf, "burn": True} if sf else {}
+            if isinstance(lec.get("name"), str) and lec["name"].strip():
+                o["name"] = lec["name"].strip()[:200]   # engines sanitize it into a file name
+            out.append((lecture_url(lec), o))
         return out
     raise ValueError(f"unknown job type: {kind}")
 
@@ -522,7 +525,8 @@ def create_app(out_dir: str = ".", token: str | None = None,
                 if data.get("number"):
                     opts["name_prefix"] = number_prefix(i, 1 if start is None else start, len(items))
                 made.append((job, opts))
-        number_shared_names([o for _, o in made], 1 if start is None else start)
+        number_shared_names([o for _, o in made], 1 if start is None else start,
+                            urls=[j.url for j, _ in made])
         for job, opts in made:
             _enqueue(job, opts)
         return {"queued": len(made), "errors": errors}

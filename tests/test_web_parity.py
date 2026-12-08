@@ -49,6 +49,13 @@ def test_course_takes_only_urls_never_paths_or_options():
                      ("https://c.com/2", {})]
 
 
+def test_course_keeps_lecture_names():
+    manifest = {"lectures": [{"video": "https://c.com/1/video.mp4", "name": " الدرس 1 "},
+                             {"video": "https://c.com/2/video.mp4", "name": 5}]}
+    items = _expand("course", {"text": json.dumps(manifest)})
+    assert [o.get("name") for _, o in items] == ["الدرس 1", None]   # a non-text name is ignored
+
+
 def test_playlist_limit_reverse(monkeypatch):
     monkeypatch.setattr("tarjim.api.server.ytdlp_list_entries",
                         lambda url: [(str(i), f"https://y.com/{i}") for i in range(5)])
