@@ -20,7 +20,7 @@ def _bundle(tmp_path):
     b = tmp_path / "bundle"
     b.mkdir()
     for t in ("ffmpeg", "yt-dlp"):
-        (b / t).write_text("#!/bin/sh\n")
+        (b / f"{t}{desktop._EXE}").write_text("#!/bin/sh\n")
     return b
 
 
@@ -31,7 +31,7 @@ def test_path_order_user_tools_win_bundled_is_fallback(tmp_path, monkeypatch):
     monkeypatch.setattr(desktop.shutil, "which", lambda name: None)        # no system yt-dlp
     desktop.setup_path(b, own)
     parts = os.environ["PATH"].split(os.pathsep)
-    assert parts == [str(own), "/usr/bin", str(b)] and (own / "yt-dlp").is_file()
+    assert parts == [str(own), "/usr/bin", str(b)] and (own / f"yt-dlp{desktop._EXE}").is_file()
 
     monkeypatch.setenv("PATH", "/usr/bin")
     monkeypatch.setattr(desktop.shutil, "which", lambda name: "/usr/bin/yt-dlp")  # user has one
