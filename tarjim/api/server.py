@@ -39,7 +39,8 @@ from ..core.batch import (
 )
 from ..core.burn import make_style, pick_hwaccel
 from ..core.job import JobState
-from ..core.orchestrator import TRUTHY, Orchestrator, find_video, sub_lang_of
+from ..core.lang import LANG_CODE, is_lang, split_langs, sub_lang_of
+from ..core.orchestrator import TRUTHY, Orchestrator, find_video
 from ..core.subscriptions import ytdlp_list_entries, ytdlp_probe
 from ..security import OutsideRoot, resolve_within_root, validate_clip
 from ..store import Store, archive_path, default_db_path
@@ -85,8 +86,8 @@ def _place_tracks(tracks: list, opts: dict) -> None:
             opts["burn_lang"] = burn[0]
 
 
-_DUAL = re.compile(r"[a-z]{2,3}\+[a-z]{2,3}(,[a-z]{2,3}\+[a-z]{2,3}){0,4}")
-_CODE = re.compile(r"[a-z]{2,3}")
+_PAIR = rf"{LANG_CODE.pattern}\+{LANG_CODE.pattern}"
+_DUAL = re.compile(rf"{_PAIR}(,{_PAIR}){{0,4}}")   # up to five merged pairs: ar+en,ar+fr
 _HTTP = re.compile(r"https?://\S+", re.I)
 
 
@@ -139,9 +140,9 @@ def _opts_from(data: dict) -> dict:
         opts["audio_only"] = True
     if "ensure_arabic" in data:  # the page sends an explicit on/off
         opts["ensure_arabic"] = data["ensure_arabic"] is True
-    gen = str(data.get("gen_langs") or "").lower().replace(" ", "")
-    if gen and len(gen) <= 40 and re.fullmatch(r"[a-z]{2,3}(,[a-z]{2,3})*", gen):
-        opts["gen_langs"] = gen
+    gen = split_langs(data.get("gen_langs"))
+    if gen and all(map(is_lang, gen)) and len(",".join(gen)) <= 40:
+        opts["gen_langs"] = ",".join(gen)
     if data.get("embed_subs"):
         opts["subtitles"] = opts["embed_subs"] = True
     tracks = data.get("tracks")
@@ -191,7 +192,7 @@ def _expand(kind: str, data: dict) -> list[tuple[str, dict]]:
         out = []
         for lec in course_lectures(json.loads(str(data.get("text") or "")[:1_000_000]))[:_MAX_ITEMS]:
             # web: only lang=http(s) URL pairs, never local paths
-            sf = [s for s in lecture_subs(lec) if _CODE.fullmatch(s.partition("=")[0])
+            sf = [s for s in lecture_subs(lec) if is_lang(s.partition("=")[0])
                   and _HTTP.fullmatch(s.partition("=")[2])]
             out.append((lecture_url(lec), {"sub_file": sf, "burn": True} if sf else {}))
         return out

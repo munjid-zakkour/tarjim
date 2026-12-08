@@ -15,6 +15,7 @@ from pathlib import Path
 
 from .burn import Canceled, run_until
 from .burn import niced as _niced
+from .lang import is_lang
 
 WHISPER_CPP_MODEL = "~/models/ggml-large-v3.bin"
 _DETECTED = re.compile(r"auto-detected language:\s*([a-z]{2,3})", re.I)
@@ -96,7 +97,7 @@ def whisper_cpp(media, out_dir, model: str | None = None,
     if code != 0:
         raise RuntimeError("could not extract audio for transcription")
     base = Path(out_dir) / "whisper_out"
-    lang = lang if lang and re.fullmatch(r"[a-z]{2,3}", lang) else None
+    lang = lang.lower() if is_lang(lang) else None
     cmd, kw = _niced([wbin, "-m", str(mp), "-f", str(wav), "-l", lang or "auto",
                       "-osrt", "-of", str(base)])
     r = run_until(cmd, cancel, capture=True, **kw)

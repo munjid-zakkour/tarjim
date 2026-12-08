@@ -11,6 +11,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 from ..security import engine_args, guard_url
+from .lang import sub_lang_of
 from .subscription import Subscription
 
 # url -> list of (entry_id, entry_url)
@@ -120,7 +121,6 @@ def ytdlp_fetch_subs(url: str, dest, langs: str = "ar.*,en.*", cookies: str | No
                      auto: bool = True, binary: str = "yt-dlp") -> dict[str, Path]:
     """Download ONLY the subtitles of ``url`` (no video) as SRT into ``dest``.
     Returns {lang: path}, Arabic first."""
-    from .orchestrator import sub_lang_of
     guard_url(url)
     flags = [binary, "--skip-download", "--write-subs", "--convert-subs", "srt", "--no-playlist",
              "--no-warnings", "--ignore-config", "--sub-langs", langs,

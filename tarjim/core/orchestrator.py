@@ -12,6 +12,7 @@ from ..engines import GalleryDlEngine, HttpEngine, TorrentEngine, YtDlpEngine
 from ..engines.base import EngineResult, ProgressEvent
 from ..security import OutsideRoot, guard_url, resolve_within_root
 from .job import Job, JobState, owner_alive
+from .lang import is_lang, lang_tag, split_langs, sub_lang_of
 
 if TYPE_CHECKING:   # store imports core.job, so a runtime import here would be circular
     from ..store import Store
@@ -22,12 +23,6 @@ _VIDEO_EXT = {".mp4", ".mkv", ".webm", ".mov", ".ts"}
 
 def _is_torrent(url: str) -> bool:
     return url.startswith("magnet:") or url.split("?", 1)[0].lower().endswith(".torrent")
-
-
-def sub_lang_of(path: Path) -> str:
-    """Language code from a yt-dlp subtitle filename ('name [id].ar.srt' -> 'ar')."""
-    m = re.search(r"\.([a-zA-Z]{2,3})(?:-[A-Za-z0-9]+)?\.srt$", path.name)
-    return m.group(1).lower() if m else "und"
 
 
 def find_video(files: list[str]) -> Path | None:
@@ -74,21 +69,15 @@ def needs_self_mux(opts: dict) -> bool:
                                               or any(opts.get(k) for k in _SUB_PROCESSING))
 
 
-def _langs(spec) -> set[str]:
-    """'ar,en' / ['ar','en'] -> {'ar','en'}."""
-    items = spec if isinstance(spec, (list, tuple, set)) else str(spec or "").split(",")
-    return {str(x).strip().lower() for x in items if str(x).strip()}
-
-
 def _drop_sidecars(files: list[str], keep) -> list[str]:
     """Per-track placement: delete the .srt sidecars of languages that should NOT stay
     as separate files (they were muxed/burned already). Returns the remaining files."""
-    keep = _langs(keep)
+    keep = set(split_langs(keep))
     video = find_video(files)
     gone = set()
     if video:
         for p in video.parent.glob(glob.escape(video.stem) + ".*.srt"):
-            lang = p.name[len(video.stem):].rsplit(".srt", 1)[0].lstrip(".")
+            lang = lang_tag(p) or ""
             if lang.lower() not in keep and sub_lang_of(p) not in keep:
                 p.unlink(missing_ok=True)
                 gone.add(str(p))
@@ -121,9 +110,9 @@ def load_sub_file(spec: str, dest_dir: str) -> tuple[str, Path] | None:
     from .burn import call_ffmpeg
 
     lang, src = "ar", spec
-    m = re.match(r"^([A-Za-z]{2,3})=(.+)$", spec)
-    if m:
-        lang, src = m.group(1).lower(), m.group(2)
+    code, sep, rest = spec.partition("=")
+    if sep and rest and is_lang(code):     # 'AR=url' -> ('ar', 'url'); a bare url -> Arabic
+        lang, src = code.lower(), rest
     raw = Path(dest_dir) / f"ext.{lang}.raw"
     if re.match(r"^https?://", src):
         import urllib.request
@@ -285,7 +274,7 @@ class Orchestrator:
         from . import transcribe
         from .translate import base_lang
 
-        wanted = {x for x in _langs(opts.get("gen_langs")) if re.fullmatch(r"[a-z]{2,3}", x)}
+        wanted = {x for x in split_langs(opts.get("gen_langs")) if is_lang(x)}
         targets = (["ar"] if opts.get("ensure_arabic") else []) + sorted(wanted - {"ar"})
         video = find_video(files)
         if not video or not targets:
@@ -417,7 +406,7 @@ class Orchestrator:
                     subs_mod.merge_files(by_lang[l1], by_lang[l2], dst)
                     added.append(str(dst))
                     merged.append((f"{l1}+{l2}", dst))
-            soft = _langs(opts.get("soft_langs"))
+            soft = set(split_langs(opts.get("soft_langs")))
             in_video = [(lang, sp) for lang, sp in [*by_lang.items(), *merged]
                         if not soft or lang in soft]
             if opts.get("_self_mux") and not burn_mod.mux_subs(video, in_video):

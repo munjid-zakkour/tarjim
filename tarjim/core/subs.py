@@ -11,6 +11,8 @@ import re
 from dataclasses import dataclass
 from pathlib import Path
 
+from .lang import lang_tag
+
 _TIME = re.compile(r"(\d{1,2}):(\d{2}):(\d{2})[,.](\d{1,3})")
 _ARROW = re.compile(r"-->")
 
@@ -156,14 +158,8 @@ def decode_sub(data: bytes, lang: str | None = None) -> str:
         return data.decode(_CODEPAGE.get(base, "cp1256"), "replace")
 
 
-def _lang_of(path) -> str | None:
-    """'movie.ru.srt' / 'ext.pt-BR.raw' -> 'ru' / 'pt-BR' (None without a language part)."""
-    parts = Path(path).name.split(".")
-    return parts[-2] if len(parts) >= 3 else None
-
-
 def read_sub(path) -> str:
-    return decode_sub(Path(path).read_bytes(), _lang_of(path))
+    return decode_sub(Path(path).read_bytes(), lang_tag(path))
 
 
 def to_western_digits(text: str) -> str:
@@ -179,7 +175,7 @@ def western_digits_file(path) -> bool:
         raw = p.read_bytes()
     except OSError:
         return False
-    text = decode_sub(raw, _lang_of(p))
+    text = decode_sub(raw, lang_tag(p))
     fixed = to_western_digits(text)
     if fixed.encode("utf-8") != raw:
         p.write_bytes(fixed.encode("utf-8"))   # bytes: text mode would turn \r\n into \r\r\n on Windows
