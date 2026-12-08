@@ -1026,7 +1026,11 @@ def selftest(
 
     from .core import translate as tr_mod
     if getattr(sys, "frozen", False) or importlib.util.find_spec("argostranslate"):
-        step("offline translation engine (Argos) loads", tr_mod.import_argos() is not None)
+        if not step("offline translation engine (Argos) loads", tr_mod.import_argos() is not None):
+            try:   # show why: the selftest is how a broken bundle gets diagnosed
+                import argostranslate.translate  # noqa: F401
+            except Exception as e:  # noqa: BLE001
+                typer.echo(f"    {type(e).__name__}: {e}")
     hw = burn_mod.detect_hwaccel()
     typer.echo(f"  · hardware encoder: {hw or 'none (software x264)'}")
     passed = sum(ok for _, ok in results)
