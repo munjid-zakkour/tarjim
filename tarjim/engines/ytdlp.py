@@ -12,11 +12,10 @@ from __future__ import annotations
 
 import re
 import shutil
-import subprocess
 from pathlib import Path
 
 from ..security import engine_args, guard_url, is_within_root, sanitize_filename, validate_clip
-from .base import EngineResult, ProgressEvent
+from .base import EngineResult, ProgressEvent, run_lines
 
 # [download]  42.3% of   10.00MiB at    1.20MiB/s ETA 00:05
 _PROG = re.compile(r"\[download\]\s+([\d.]+)%(?:.*?at\s+([\d.]+\S+/s))?(?:.*?ETA\s+([\d:]+))?")
@@ -183,26 +182,9 @@ class YtDlpEngine:
             return EngineResult(ok=False, error=str(e))
 
         files: list[str] = []
-        tail: list[str] = []
         sub_warn: list[str] = []
-        try:
-            proc = subprocess.Popen(argv, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                                    text=True, bufsize=1)
-        except Exception as e:  # noqa: BLE001
-            return EngineResult(ok=False, error=str(e), cmd_redacted=cmd_redacted)
 
-        assert proc.stdout is not None
-        for line in proc.stdout:
-            line = line.rstrip("\n")
-            tail.append(line)
-            del tail[:-40]
-            if cancel is not None and cancel.is_set():
-                proc.terminate()
-                try:
-                    proc.wait(timeout=5)
-                except Exception:  # noqa: BLE001
-                    proc.kill()
-                return EngineResult(ok=False, error="canceled", cmd_redacted=cmd_redacted)
+        def _line(line: str) -> None:
             m = _PROG.search(line)
             if m and on_progress:
                 on_progress(ProgressEvent(percent=float(m.group(1)), speed=m.group(2) or "",
@@ -213,7 +195,13 @@ class YtDlpEngine:
                 mm = rx.search(line)
                 if mm:
                     files.append(mm.group(1).strip())
-        code = proc.wait()
+
+        try:
+            code, tail = run_lines(argv, cancel, _line)
+        except OSError as e:
+            return EngineResult(ok=False, error=str(e), cmd_redacted=cmd_redacted)
+        if code is None:
+            return EngineResult(ok=False, error="canceled", cmd_redacted=cmd_redacted)
         # Only real files inside out_dir: a hostile title can't point the job at other paths.
         files = list(dict.fromkeys(f for f in files
                                    if Path(f).is_file() and is_within_root(f, [out_dir])))

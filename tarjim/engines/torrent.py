@@ -7,11 +7,10 @@ from __future__ import annotations
 
 import re
 import shutil
-import subprocess
 from pathlib import Path
 
 from ..security import engine_args, guard_url
-from .base import EngineResult, ProgressEvent
+from .base import EngineResult, ProgressEvent, run_lines
 
 _PCT = re.compile(r"\((\d+)%\)")
 
@@ -47,29 +46,18 @@ class TorrentEngine:
 
         root = Path(out_dir)
         before = {p for p in root.rglob("*") if p.is_file()}
-        tail: list[str] = []
-        try:
-            proc = subprocess.Popen(argv, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                                    text=True, bufsize=1)
-        except Exception as e:  # noqa: BLE001
-            return EngineResult(ok=False, error=str(e), cmd_redacted=cmd_redacted)
 
-        assert proc.stdout is not None
-        for line in proc.stdout:
-            line = line.rstrip("\n")
-            tail.append(line)
-            del tail[:-40]
-            if cancel is not None and cancel.is_set():
-                proc.terminate()
-                try:
-                    proc.wait(timeout=5)
-                except Exception:  # noqa: BLE001
-                    proc.kill()
-                return EngineResult(ok=False, error="canceled", cmd_redacted=cmd_redacted)
+        def _line(line: str) -> None:
             m = _PCT.search(line)
             if m and on_progress:
                 on_progress(ProgressEvent(percent=float(m.group(1)), stage="downloading", raw=line))
-        code = proc.wait()
+
+        try:
+            code, tail = run_lines(argv, cancel, _line)
+        except OSError as e:
+            return EngineResult(ok=False, error=str(e), cmd_redacted=cmd_redacted)
+        if code is None:
+            return EngineResult(ok=False, error="canceled", cmd_redacted=cmd_redacted)
         new = sorted(str(p) for p in root.rglob("*")
                      if p.is_file() and p not in before and not p.name.endswith(".aria2"))
         if code == 0:

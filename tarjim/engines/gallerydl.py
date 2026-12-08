@@ -6,11 +6,10 @@ URL, URL may not start with ``-``, secrets redacted from the kept command.
 from __future__ import annotations
 
 import shutil
-import subprocess
 from pathlib import Path
 
 from ..security import engine_args, guard_url, is_within_root
-from .base import EngineResult, ProgressEvent
+from .base import EngineResult, ProgressEvent, run_lines
 
 
 class GalleryDlEngine:
@@ -45,32 +44,21 @@ class GalleryDlEngine:
             return EngineResult(ok=False, error=str(e))
 
         files: list[str] = []
-        tail: list[str] = []
-        try:
-            proc = subprocess.Popen(argv, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                                    text=True, bufsize=1)
-        except Exception as e:  # noqa: BLE001
-            return EngineResult(ok=False, error=str(e), cmd_redacted=cmd_redacted)
 
-        assert proc.stdout is not None
-        for line in proc.stdout:
-            line = line.rstrip("\n")
-            tail.append(line)
-            del tail[:-40]
-            if cancel is not None and cancel.is_set():
-                proc.terminate()
-                try:
-                    proc.wait(timeout=5)
-                except Exception:  # noqa: BLE001
-                    proc.kill()
-                return EngineResult(ok=False, error="canceled", cmd_redacted=cmd_redacted)
+        def _line(line: str) -> None:
             # gallery-dl prints one path per downloaded file.
             cand = line.strip().lstrip("| ").strip()
             if cand and Path(cand).is_file() and is_within_root(cand, [out_dir]):
                 files.append(cand)
             if on_progress and files:
                 on_progress(ProgressEvent(stage="downloading", raw=line))
-        code = proc.wait()
+
+        try:
+            code, tail = run_lines(argv, cancel, _line)
+        except OSError as e:
+            return EngineResult(ok=False, error=str(e), cmd_redacted=cmd_redacted)
+        if code is None:
+            return EngineResult(ok=False, error="canceled", cmd_redacted=cmd_redacted)
         files = list(dict.fromkeys(files))
         if code == 0:
             return EngineResult(ok=True, files=files, cmd_redacted=cmd_redacted)
