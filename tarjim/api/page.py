@@ -170,7 +170,7 @@ def render_index(token: str, ensure_arabic: bool = False) -> str:
         </span>
       </label>
     </div>
-    <div class="preview"><b id="pv">نموذج ترجمة عربية · ١٢٣</b></div>
+    <div class="preview"><b id="pv">نموذج ترجمة عربية · 123</b></div>
   </details>
   <div id="jobs"><div class="empty">لا تنزيلات بعد · No downloads yet</div></div>
 </div>
