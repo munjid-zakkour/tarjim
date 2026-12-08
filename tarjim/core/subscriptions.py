@@ -11,6 +11,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 from ..security import engine_args, guard_url
+from .job import JobState
 from .lang import sub_lang_of
 from .subscription import Subscription
 
@@ -104,11 +105,12 @@ class SubscriptionManager:
             key = f"sub:{eid}"
             if self.store.archive_has(key):
                 continue
-            self.store.archive_add(key, source=sub.url)
             new_urls.append(eurl)
             if download and self.orch is not None:
-                job = self.orch.add(eurl)
-                self.orch.run(job, {})
+                job = self.orch.run(self.orch.add(eurl), {})
+                if job.state != JobState.COMPLETED:
+                    continue          # not archived: the next check tries it again
+            self.store.archive_add(key, source=sub.url)
         sub.last_check = time.time()
         self.store.save_subscription(sub)
         return new_urls
