@@ -49,6 +49,10 @@ nav .sp,.sec .sp{margin-inline-start:auto}
 .rc{display:block;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px 14px;cursor:pointer;position:relative}
 .rc b{display:block;font-size:14.5px}
 .rc span{display:block;font-size:12px;color:var(--muted)}
+.rc .ic{display:block;width:24px;height:24px;margin-bottom:6px;fill:none;stroke:var(--accent);stroke-width:1.6;
+ stroke-linecap:round;stroke-linejoin:round}
+.rc .glow{stroke:var(--gold);filter:drop-shadow(0 0 3px color-mix(in srgb,var(--gold) 75%,transparent))}
+.rc .glow .ray{opacity:.85}
 input:checked+.rc{border-color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent);background:var(--warm)}
 input:checked+.rc::after{content:"✓";position:absolute;top:10px;inset-inline-end:12px;color:var(--accent);font-weight:700}
 input:focus-visible+.rc{outline:2px solid var(--accent);outline-offset:2px}
@@ -197,13 +201,13 @@ def render_index(token: str, ensure_arabic: bool = False) -> str:
     <button type="button" id="probe" class="link" title="افحص الجودات والترجمات المتاحة قبل التنزيل · List qualities and subtitles before downloading">فحص الرابط · Probe</button></div>
 
   <div class="recipes" id="preset" role="radiogroup" aria-label="إعداد جاهز · Preset">
-    <label><input type="radio" name="preset" value="" checked><span class="rc"><b>كما أختار</b><span>بلا إعداد · My options</span></span></label>
-    <label><input type="radio" name="preset" value="share"><span class="rc"><b>للمشاركة</b><span>share · 1080p</span></span></label>
-    <label><input type="radio" name="preset" value="archive"><span class="rc"><b>للأرشيف</b><span>archive · أعلى جودة</span></span></label>
-    <label><input type="radio" name="preset" value="social"><span class="rc"><b>للتواصل</b><span>social · محروقة</span></span></label>
-    <label><input type="radio" name="preset" value="whatsapp"><span class="rc"><b>واتساب</b><span>whatsapp · ≤64MB</span></span></label>
-    <label><input type="radio" name="preset" value="study"><span class="rc"><b>للدراسة</b><span>study · مسار + محروقة</span></span></label>
-    <label><input type="radio" name="preset" value="coursera"><span class="rc"><b>كورسيرا</b><span>coursera · محاضرات ar+en</span></span></label>
+    <label><input type="radio" name="preset" value="" checked><span class="rc"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></svg><b>كما أختار</b><span>بلا إعداد · My options</span></span></label>
+    <label><input type="radio" name="preset" value="share"><span class="rc"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="18" cy="5" r="2.5"/><circle cx="6" cy="12" r="2.5"/><circle cx="18" cy="19" r="2.5"/><path d="M8.2 10.8l7.6-4.4M8.2 13.2l7.6 4.4"/></svg><b>للمشاركة</b><span>share · 1080p</span></span></label>
+    <label><input type="radio" name="preset" value="archive"><span class="rc"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="5" rx="1"/><path d="M5 9v10a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V9M10 13h4"/></svg><b>للأرشيف</b><span>archive · أعلى جودة</span></span></label>
+    <label><input type="radio" name="preset" value="social"><span class="rc"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M7 15h6M15 15h2"/></svg><b>للتواصل</b><span>social · محروقة</span></span></label>
+    <label><input type="radio" name="preset" value="whatsapp"><span class="rc"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="2.5" width="10" height="19" rx="2"/><path d="M11 18.5h2"/></svg><b>واتساب</b><span>whatsapp · ≤64MB</span></span></label>
+    <label><input type="radio" name="preset" value="study"><span class="rc"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5.5c3-1.3 6-1.3 9 .5 3-1.8 6-1.8 9-.5V19c-3-1.3-6-1.3-9 .5-3-1.8-6-1.8-9-.5z"/><path d="M12 6v13.5"/></svg><b>للدراسة</b><span>study · مسار + محروقة</span></span></label>
+    <label><input type="radio" name="preset" value="coursera"><span class="rc"><svg class="ic glow" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 6a5 5 0 0 0-3 9c.6.5 1 1.2 1 2h4c0-.8.4-1.5 1-2a5 5 0 0 0-3-9zM10 20h4"/><path class="ray" d="M12 1.8v1.6M4.4 4.7l1.1 1.1M19.6 4.7l-1.1 1.1M2.3 11H3.9M20.1 11h1.6"/></svg><b>دورات</b><span>محاضرات <bdi dir="ltr">ar+en</bdi> · Courses</span></span></label>
   </div>
 
   <p class="sentence" id="summary" aria-live="polite"></p>
@@ -477,7 +481,7 @@ function summary(){
   const pre = $('preset').querySelector('input:checked');
   const q = $('quality').value, bs = $('burnsel').value, gen = $('genl').value.trim(), clip = $('clip').value.trim();
   const parts = [];
-  if(pre && pre.value) parts.push('بالإعداد الجاهز ' + b(pre.value) + ' (يتقدّم على ما يخالفه)');
+  if(pre && pre.value) parts.push('بالإعداد الجاهز ' + b(pre.nextElementSibling.querySelector('b').textContent) + ' (يتقدّم على ما يخالفه)');
   parts.push($('audio').checked ? 'سيُنزَّل ' + b('الصوت فقط')
     : 'سيُنزَّل الفيديو بجودة ' + b(q ? q + 'p' : 'أفضل المتاح'));
   if(clip) parts.push('المقطع ' + b(clip) + ' فقط');
