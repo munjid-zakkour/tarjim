@@ -322,6 +322,8 @@ def create_app(out_dir: str = ".", token: str | None = None,
         return HTMLResponse(_LOGIN_PAGE.format(err=err), status_code=status, headers={
             "Content-Security-Policy": _CSP.replace("form-action 'none'", "form-action 'self'")})
 
+    login_lock = asyncio.Lock()   # one password check at a time, so parallel guesses wait too
+
     @app.post("/login")
     async def login(request: Request):
         check_host_origin(request)
@@ -329,8 +331,11 @@ def create_app(out_dir: str = ".", token: str | None = None,
             raise HTTPException(404)
         body = (await request.body())[:4096].decode("utf-8", "replace")
         given = (parse_qs(body).get("password") or [""])[0]
-        if not secrets.compare_digest(given.encode(), password.encode()):
-            await asyncio.sleep(1)    # slows password guessing on the LAN
+        async with login_lock:
+            ok = secrets.compare_digest(given.encode(), password.encode())
+            if not ok:
+                await asyncio.sleep(1)    # at most one wrong guess per second, server-wide
+        if not ok:
             return _login('<p style="color:#c00">كلمة مرور خاطئة · Wrong password</p>')
         resp = RedirectResponse("/", status_code=303)
         resp.set_cookie("tarjim_auth", token, httponly=True, samesite="strict")
