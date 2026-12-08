@@ -14,6 +14,7 @@ body{font-family:-apple-system,"Segoe UI",system-ui,sans-serif;background:var(--
 [hidden]{display:none!important}   /* `hidden` must win over display:grid/flex rules */
 .wrap{max-width:760px;margin:0 auto}
 header{display:flex;align-items:center;gap:14px;margin-bottom:6px}
+header #quit{margin-inline-start:auto}
 .mono{width:46px;height:46px;border-radius:11px;background:var(--accent);display:grid;place-items:center}
 .mono svg{display:block}
 h1{font-family:"Hoefler Text",Georgia,serif;font-size:30px;font-weight:600}
@@ -153,7 +154,8 @@ def render_index(token: str, ensure_arabic: bool = False) -> str:
 <title>Tarjim — ترجِم</title>
 <style>{_CSS}</style></head>
 <body><div class="wrap">
-  <header><div class="mono">{_MARK}</div><h1>Tarjim&nbsp;<span style="font-family:'Geeza Pro'">ترجِم</span></h1></header>
+  <header><div class="mono">{_MARK}</div><h1>Tarjim&nbsp;<span style="font-family:'Geeza Pro'">ترجِم</span></h1>
+    <button type="button" id="quit" class="x" title="أوقف ترجِم (تُستأنف التنزيلات عند التشغيل التالي) · Stop Tarjim (downloads resume next time)">إيقاف · Quit</button></header>
   <p class="tag">نزّل الفيديو مع ترجماته — بإتقان · Download video with subtitles</p>
   <div class="bar">
     <span class="kind"><select id="kind" title="نوع المهمة · Job type">
@@ -479,6 +481,16 @@ function fromExtension(){
 }
 fromExtension();
 window.addEventListener('hashchange', fromExtension);   // a second link into an open tab
+$('quit').onclick = async ()=>{
+  if(!confirm('إيقاف ترجِم؟ التنزيلات الجارية تُستأنف عند التشغيل التالي.\nStop Tarjim? Running downloads resume next time.')) return;
+  try{ es.close(); }catch(e){}            // stop live updates reconnecting
+  try{ await jpost('/api/quit'); }catch(e){}
+  document.body.replaceChildren();
+  const m = document.createElement('p');
+  m.style.cssText = 'text-align:center;margin-top:30vh;color:#8b96aa';
+  m.textContent = 'توقّف ترجِم — يمكنك إغلاق هذه النافذة · Tarjim stopped — you can close this tab.';
+  document.body.appendChild(m);
+};
 
 // probe the pasted URL for the qualities it actually offers, then fill the picker
 $('probe').onclick = async ()=>{

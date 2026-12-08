@@ -349,8 +349,10 @@ _SETTINGS = {  # key -> allowed values (None = free text); unset means the defau
     "notify": _ONOFF,          # default on: desktop notification when a CLI run finishes
     "archive": _ONOFF,         # default off: skip items already downloaded (--archive)
     "default_preset": None,    # a preset applied to every download (explicit flags win)
+    "ytdlp_autoupdate": _ONOFF,  # desktop app: update its own yt-dlp once a day
 }
-_DEFAULTS = {"ensure_arabic": "off", "notify": "on", "archive": "off", "default_preset": ""}
+_DEFAULTS = {"ensure_arabic": "off", "notify": "on", "archive": "off", "default_preset": "",
+             "ytdlp_autoupdate": "on"}
 
 
 @app.command()
@@ -526,6 +528,7 @@ def web(
     server = uvicorn.Server(uvicorn.Config(application, host=host, port=port, log_level="warning",
                                            timeout_graceful_shutdown=2))
     application.state.stopping = lambda: server.should_exit   # ends open live-update streams
+    application.state.request_stop = lambda: setattr(server, "should_exit", True)  # page "Quit"
     server.run()
 
 

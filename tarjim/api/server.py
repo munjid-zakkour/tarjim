@@ -476,6 +476,17 @@ def create_app(out_dir: str = ".", token: str | None = None,
             _enqueue(job, opts)
         return {"queued": len(made), "errors": errors}
 
+    @app.post("/api/quit")
+    def quit_server(request: Request):
+        """Stop `tarjim web` (the desktop app has no terminal to press Ctrl+C in).
+        Interrupted downloads resume on the next start."""
+        require_auth(request)
+        stop = getattr(request.app.state, "request_stop", None)
+        if stop is None:
+            raise HTTPException(404, "not available")
+        stop()
+        return {"ok": True}
+
     @app.post("/api/stylecard")
     async def stylecard(request: Request):
         """Render the burn style on a sample frame (no download) -> PNG data URL."""

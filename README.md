@@ -156,6 +156,24 @@ an 8 s clip took 9 s with ~1 s of CPU, against 56 s and 213 s of CPU on the CPU 
 the fallback when whisper.cpp is missing, and is still used for `transcribe --diarize`.
 `tarjim doctor` shows which one is active.
 
+## Desktop app (no Python needed)
+
+Download from the release page: **macOS** `Tarjim-<version>-macos-arm64.dmg` (Apple Silicon) or
+`…-macos-x86_64.dmg` (Intel), **Windows** `Tarjim-<version>-windows-x64-setup.exe`, **Linux**
+`Tarjim-<version>-linux-x86_64.tar.gz`. They include ffmpeg (with libass for Arabic burning) and
+yt-dlp, so there is nothing else to install.
+
+- Double-click **Tarjim**: the web UI opens in your browser and saves to `~/Downloads/Tarjim`.
+  Double-clicking again while it runs just reopens the page. Stop it with **Quit** in the page.
+- Tools you installed yourself (newer ffmpeg/yt-dlp in `PATH`) are used first. The bundled
+  yt-dlp updates itself once a day (`tarjim config ytdlp_autoupdate off` to disable).
+- The CLI is inside too, for example `/Applications/Tarjim.app/Contents/MacOS/Tarjim get URL`.
+  The terminal UI and Whisper models are not bundled; use `pip install tarjim` for the TUI.
+- Builds are not code-signed yet. On macOS, right-click → **Open** the first time. On Windows,
+  SmartScreen → **More info → Run anyway**.
+- Build them yourself: `pip install ".[web]" pyinstaller && python packaging/build.py`.
+  Third-party licenses are in [packaging/THIRD_PARTY.md](packaging/THIRD_PARTY.md).
+
 ## Browser extension
 
 Send the page you're on (or any link, via right-click) to Tarjim without copying URLs.

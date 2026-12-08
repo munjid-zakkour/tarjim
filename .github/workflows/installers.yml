@@ -1,0 +1,94 @@
+name: Installers
+
+# Desktop installers: macOS .dmg (Apple Silicon + Intel), Windows setup .exe, Linux .tar.gz.
+# Built and smoke-tested on every PR that touches packaging; attached to the GitHub release
+# after release.yml creates it from a version tag. (A release made with GITHUB_TOKEN does not
+# fire `release:` events, so this listens for that workflow finishing instead.)
+on:
+  pull_request:
+    paths:
+      - "packaging/**"
+      - "tarjim/desktop.py"
+      - ".github/workflows/installers.yml"
+  workflow_dispatch:
+  workflow_run:
+    workflows: [Release]
+    types: [completed]
+
+permissions:
+  contents: write        # upload release assets (after a release only)
+
+jobs:
+  build:
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: macos-15, name: macos-arm64 }
+          - { os: macos-15-intel, name: macos-x86_64 }
+          - { os: windows-latest, name: windows-x64 }
+          - { os: ubuntu-latest, name: linux-x86_64 }
+    runs-on: ${{ matrix.os }}
+    env:
+      GITHUB_TOKEN: ${{ github.token }}               # GitHub API (FFmpeg build lookup)
+      TARJIM_CODESIGN_ID: ${{ secrets.TARJIM_CODESIGN_ID }}   # optional macOS Developer ID
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:   # after a release: build exactly the released tag
+          ref: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_branch || '' }}
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+
+      - name: Install Tarjim + PyInstaller
+        run: python -m pip install --upgrade pip ".[web]" pyinstaller
+
+      - name: Inno Setup (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          if (-not (Get-Command iscc -ErrorAction SilentlyContinue) -and
+              -not (Test-Path "C:\Program Files (x86)\Inno Setup 6\ISCC.exe")) {
+            choco install innosetup -y --no-progress
+          }
+
+      - name: Build (fetch + verify tools, PyInstaller, installer)
+        run: python packaging/build.py
+
+      - name: Smoke test the built app with its bundled tools
+        shell: bash
+        env:
+          TARJIM_PREFER_BUNDLED: "1"
+        run: |
+          case "$RUNNER_OS" in
+            macOS)   APP=build/desktop/dist/Tarjim.app/Contents/MacOS/Tarjim ;;
+            Windows) APP=build/desktop/dist/Tarjim/Tarjim.exe ;;
+            *)       APP=build/desktop/dist/Tarjim/Tarjim ;;
+          esac
+          mkdir -p smoke && cd smoke
+          # The Windows app is windowed (no console): its output goes to a log file.
+          "../$APP" selftest; code=$?
+          LOG="$APPDATA/tarjim/tarjim-desktop.log"
+          [ -f "$LOG" ] && cat "$LOG"
+          exit $code
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: tarjim-${{ matrix.name }}
+          path: |
+            dist/*.dmg
+            dist/*-setup.exe
+            dist/*.tar.gz
+          if-no-files-found: error
+
+      - name: Attach to the release
+        if: github.event_name == 'workflow_run'
+        shell: bash
+        env:
+          TAG: ${{ github.event.workflow_run.head_branch }}
+        run: |
+          shopt -s nullglob
+          files=(dist/*.dmg dist/*-setup.exe dist/*.tar.gz)
+          gh release upload "$TAG" "${files[@]}" --clobber
