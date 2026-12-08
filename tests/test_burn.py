@@ -310,7 +310,7 @@ def test_load_sub_file_local_and_lang(tmp_path):
     scratch.mkdir()
     lang, path = load_sub_file(f"en={ext}", str(scratch))
     assert lang == "en" and "-->" in path.read_text(encoding="utf-8")
-    assert load_sub_file(str(ext), str(scratch))[0] == "ar"     # default language
+    assert load_sub_file(str(ext), str(scratch))[0] == "ar"     # no LANG=: guessed (Arabic text)
     assert load_sub_file("fr=/no/such/file.srt", str(scratch)) is None
 
 

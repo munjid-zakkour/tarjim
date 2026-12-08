@@ -238,8 +238,13 @@ def translate_texts(texts: list[str], src: str, tgt: str,
             return None, engine
         if engine == "claude":
             engine = "claude+argos"
-        if any(not t for t in result):
+        missing = [i for i, t in enumerate(result) if not t]
+        if len(missing) == len(result):      # no engine produced anything
             return None, engine
+        if missing:   # a few stubborn cues must not cost the whole file: keep their source text
+            log.warning("%d of %d cues left untranslated (%s→%s)", len(missing), len(result), src, tgt)
+            for i in missing:
+                result[i] = flat[i]
     out = [""] * len(texts)
     for i, t in zip(keep, result, strict=True):
         out[i] = _finish(t or "", tgt)

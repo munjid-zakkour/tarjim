@@ -111,15 +111,22 @@ def _http(code):
     return httpx.Response(code, request=httpx.Request("POST", "https://api.anthropic.com"))
 
 
-def test_untranslatable_cue_fails_whole_file(monkeypatch, tmp_path):
-    argos = types.SimpleNamespace(translate=lambda t: "" if t == "b" else t)
+def test_untranslatable_cue_keeps_its_source_text(monkeypatch, tmp_path):
+    """One stubborn cue must not cost the whole file: it keeps its original text."""
+    argos = types.SimpleNamespace(translate=lambda t: "" if t == "b" else t.upper())
     _use(monkeypatch, lambda p: _Resp([], stop="max_tokens"), argos=argos)
-    assert tr.translate_texts(["a", "b"], "en", "fr")[0] is None
+    assert tr.translate_texts(["a", "b"], "en", "fr")[0] == ["A", "b"]
     src = tmp_path / "v.en.srt"
     src.write_text("1\n00:00:01,000 --> 00:00:02,000\na\n\n2\n00:00:03,000 --> 00:00:04,000\nb\n",
                    encoding="utf-8")
-    assert subs_mod.translate_file(src, tmp_path / "v.fr.srt", "en", "fr") is False
-    assert not (tmp_path / "v.fr.srt").exists()
+    assert subs_mod.translate_file(src, tmp_path / "v.fr.srt", "en", "fr") is True
+    assert "A" in (tmp_path / "v.fr.srt").read_text(encoding="utf-8")
+
+
+def test_nothing_translated_still_fails(monkeypatch, tmp_path):
+    argos = types.SimpleNamespace(translate=lambda t: "")
+    _use(monkeypatch, lambda p: _Resp([], stop="max_tokens"), argos=argos)
+    assert tr.translate_texts(["a", "b"], "en", "fr")[0] is None
 
 
 def test_arabic_output_is_finished(monkeypatch, tmp_path):

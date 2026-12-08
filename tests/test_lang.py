@@ -55,4 +55,18 @@ def test_sub_file_spec_language(tmp_path):
     src = tmp_path / "s.srt"
     src.write_text("1\n00:00:01,000 --> 00:00:02,000\nhi\n", encoding="utf-8")
     assert load_sub_file(f"EN={src}", tmp_path)[0] == "en"   # 'LANG=path', any case
-    assert load_sub_file(str(src), tmp_path)[0] == "ar"      # no language -> Arabic
+    assert load_sub_file(str(src), tmp_path)[0] == "und"     # no language, nothing to go on
+    fr = tmp_path / "fr.srt"
+    fr.write_text("1\n00:00:01,000 --> 00:00:02,000\nJe ne sais pas ce que vous voulez.\n",
+                  encoding="utf-8")
+    assert load_sub_file(str(fr), tmp_path)[0] == "fr"       # a foreign file is not 'Arabic'
+
+
+def test_guess_lang():
+    from tarjim.core.lang import guess_lang
+    assert guess_lang("Hello, what is this? I have no idea.") == "en"
+    assert guess_lang("¿Qué es lo que quieres? No lo sé.") == "es"
+    assert guess_lang("مرحبا كيف حالك؟ هذه مدينة جميلة") == "ar"
+    assert guess_lang("سلام، چطوری؟ این کتاب را می‌خوانم.") == "fa"
+    assert guess_lang("Привет, как дела?") == "ru"
+    assert guess_lang("12345 -- !!") == "und"
