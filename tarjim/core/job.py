@@ -35,7 +35,7 @@ _TRANSITIONS: dict[JobState, set[JobState]] = {
     S.READY:          {S.DOWNLOADING, S.CANCELED},
     S.DOWNLOADING:    {S.PAUSED, S.POSTPROCESSING, S.FAILED, S.CANCELED},
     S.PAUSED:         {S.DOWNLOADING, S.CANCELED},
-    S.POSTPROCESSING: {S.COMPLETED, S.FAILED},
+    S.POSTPROCESSING: {S.COMPLETED, S.FAILED, S.CANCELED},   # e.g. a canceled burn
     S.FAILED:         {S.QUEUED},          # retry
     S.COMPLETED:      set(),               # terminal
     S.CANCELED:       set(),               # terminal

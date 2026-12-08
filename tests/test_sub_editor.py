@@ -59,7 +59,7 @@ def test_burn_existing_uses_the_chosen_language(tmp_path, monkeypatch):
     (tmp_path / "clip.burned.mp4").write_bytes(b"\x00")
     called: dict = {}
     monkeypatch.setattr(server.Orchestrator, "_burn",
-                        lambda self, files, opts: called.update(opts=opts)
+                        lambda self, files, opts, on_progress=None, cancel=None: called.update(opts=opts)
                         or str(tmp_path / "clip.burned.mp4"))
     monkeypatch.setattr(server.threading, "Thread",             # run the burn inline
                         lambda target, daemon: types.SimpleNamespace(start=target))

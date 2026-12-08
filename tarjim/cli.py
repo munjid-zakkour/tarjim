@@ -94,7 +94,9 @@ def _build_opts(p: dict, store: Store) -> dict:
         concurrent_fragments=(p.get("concurrent") or None), aria2c=p.get("aria2c"),
         engine=("gallery-dl" if p.get("gallery") else "http" if p.get("direct") else None),
         recode_video=p.get("recode"), remux_video=p.get("remux"), live=p.get("live"),
-        hwaccel=(p.get("hwaccel") or ("auto" if p.get("hw") else None)),
+        # a --crf you type asks for x264's quality control (macOS burns default to hardware)
+        hwaccel=(p.get("hwaccel") or ("auto" if p.get("hw") else None)
+                 or ("cpu" if p.get("crf") is not None else None)),
         loudnorm=p.get("loudnorm"),
     )
     opts = {**_MODES.get(mode, {}), **{k: v for k, v in raw.items() if v}}
@@ -218,7 +220,7 @@ def get(
     remux: str | None = typer.Option(None, "--remux", help="Remux container to FMT (e.g. mp4)"),
     live: bool = typer.Option(False, "--live", help="Record a live stream from start"),
     hw: bool = typer.Option(False, "--hw", help="Hardware encoding (auto-detects a working encoder)"),
-    hwaccel: str | None = typer.Option(None, "--hwaccel", help="videotoolbox|nvenc|qsv|vaapi|auto"),
+    hwaccel: str | None = typer.Option(None, "--hwaccel", help="videotoolbox|nvenc|qsv|vaapi|auto|cpu (burns on macOS default to videotoolbox)"),
     loudnorm: bool = typer.Option(False, "--loudnorm", help="EBU R128 loudness normalization"),
     preset: str | None = typer.Option(None, "--preset", "--profile", help="Apply a saved/built-in preset"),
     save_preset: str | None = typer.Option(None, "--save-preset", help="Save these options as a preset"),

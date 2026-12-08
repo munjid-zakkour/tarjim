@@ -133,7 +133,7 @@ def test_gen_langs_translates_each_missing_language(tmp_path, monkeypatch):
     (tmp_path / "c.tr.srt").write_text("1\n00:00:01,000 --> 00:00:02,000\nselam\n", encoding="utf-8")
     seen = []
 
-    def fake_translate(src, out, frm, to):
+    def fake_translate(src, out, frm, to, cancel=None):
         seen.append((Path(src).name, to))
         if to == "zz":
             return False

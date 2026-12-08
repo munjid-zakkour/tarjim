@@ -26,13 +26,13 @@ def _setup(tmp_path, monkeypatch, sidecars=(), whisper_lang="en", translate_ok=T
         (tmp_path / f"clip [z9].{lang}.srt").write_text(_SRT, encoding="utf-8")
     calls = {"whisper": 0, "translate": []}
 
-    def fake_whisper(media, out_dir, model=None, lang=None):
+    def fake_whisper(media, out_dir, model=None, lang=None, cancel=None):
         calls["whisper"] += 1
         p = Path(out_dir) / "whisper_out.srt"
         p.write_text(_SRT, encoding="utf-8")
         return p, whisper_lang
 
-    def fake_translate(src, out, frm, to):
+    def fake_translate(src, out, frm, to, cancel=None):
         calls["translate"].append((Path(src).name, frm, to))
         if translate_ok:
             Path(out).write_text(_SRT, encoding="utf-8")
@@ -148,8 +148,8 @@ def test_whisper_cpp_parses_detected_language(tmp_path, monkeypatch):
         return subprocess.CompletedProcess(cmd, 0, "", "whisper_full: auto-detected language: fr (p = 0.9)")
 
     monkeypatch.setattr(tr.shutil, "which", lambda b: "/bin/whisper-cli" if b == "whisper-cli" else None)
-    monkeypatch.setattr(burn, "_ffmpeg", lambda *a: 0)
-    monkeypatch.setattr(tr.subprocess, "run", fake_run)
+    monkeypatch.setattr(burn, "_ffmpeg", lambda *a, **k: 0)
+    monkeypatch.setattr(tr, "run_until", lambda cmd, cancel=None, **kw: fake_run(cmd))
     srt, lang = tr.whisper_cpp(media, tmp_path, model=str(model))
     assert lang == "fr" and srt.is_file()
     assert seen["cmd"][seen["cmd"].index("-l") + 1] == "auto"

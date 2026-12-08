@@ -124,7 +124,7 @@ class YtDlpEngine:
         if hw == "auto":
             from ..core.burn import detect_hwaccel
             hw = detect_hwaccel()
-        if hw:
+        if hw and hw != "cpu":
             conv += ["-c:v", _HWENC.get(hw, hw)]
         if opts.get("loudnorm"):
             conv += ["-af", "loudnorm"]

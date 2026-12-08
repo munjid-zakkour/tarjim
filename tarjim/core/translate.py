@@ -114,13 +114,15 @@ def _claude_batch(client, items: list[tuple[int, str]], context: list[str],
     return out
 
 
-def _claude(texts: list[str], src: str, tgt: str) -> list[str | None]:
+def _claude(texts: list[str], src: str, tgt: str, cancel=None) -> list[str | None]:
     import anthropic
     client = anthropic.Anthropic()
     result: list[str | None] = [None] * len(texts)
 
     def run(start: int, end: int, size: int) -> None:
         for s in range(start, end, size):
+            if cancel is not None and cancel.is_set():   # stop between batches
+                return
             e = min(s + size, end)
             got = _claude_batch(client, [(i, texts[i]) for i in range(s, e)],
                                 texts[max(0, s - CONTEXT):s], src, tgt)
@@ -170,13 +172,16 @@ def _argos_translator(src: str, tgt: str):
     return get()
 
 
-def _argos(texts: list[str], src: str, tgt: str, todo: list[int]) -> dict[int, str]:
+def _argos(texts: list[str], src: str, tgt: str, todo: list[int],
+           cancel=None) -> dict[int, str]:
     tr = _argos_translator(src, tgt)
     out: dict[int, str] = {}
     if tr is None:
         return out
     try:
         for i in todo:
+            if cancel is not None and cancel.is_set():
+                break
             try:
                 t = tr.translate(texts[i]).strip()
             except Exception:  # noqa: BLE001 (one bad cue must not sink the file)
@@ -201,8 +206,9 @@ def _finish(text: str, tgt: str) -> str:
 
 
 def translate_texts(texts: list[str], src: str, tgt: str,
-                    prefer: str | None = None) -> tuple[list[str] | None, str]:
-    """Translate subtitle texts. Returns (translations or None, engine used)."""
+                    prefer: str | None = None, cancel=None) -> tuple[list[str] | None, str]:
+    """Translate subtitle texts. Returns (translations or None, engine used); None too
+    once the ``cancel`` event is set (checked between Claude batches / Argos cues)."""
     src, tgt = base_lang(src), base_lang(tgt)
     if src == tgt:
         return list(texts), "none"
@@ -211,11 +217,15 @@ def translate_texts(texts: list[str], src: str, tgt: str,
     result: list[str | None] = [None] * len(flat)
     engine = engine_name(prefer)
     if engine == "claude":
-        result = _claude(flat, src, tgt)
+        result = _claude(flat, src, tgt, cancel)
+    if cancel is not None and cancel.is_set():
+        return None, engine
     todo = [i for i, t in enumerate(result) if not t]
     if todo:
-        for i, t in _argos(flat, src, tgt, todo).items():
+        for i, t in _argos(flat, src, tgt, todo, cancel).items():
             result[i] = t
+        if cancel is not None and cancel.is_set():
+            return None, engine
         if engine == "claude":
             engine = "claude+argos"
         if any(not t for t in result):
