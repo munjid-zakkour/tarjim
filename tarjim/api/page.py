@@ -4,122 +4,134 @@ from __future__ import annotations
 import html
 
 _CSS = """
-:root{--bg:#0E1420;--surface:#161E2E;--line:#2A3346;--text:#ECE7DD;--muted:#9AA3B2;
- --accent:#C9A227;--accent2:#E3C66B;--ink:#0E1420;--danger:#E06C6C;--ok:#6FBF73}
-@media (prefers-color-scheme:light){:root{--bg:#F6F1E7;--surface:#FBF7EF;--line:#E3D9C6;
- --text:#1E1B16;--muted:#6B6252;--accent:#9C6B2E;--accent2:#B5832E;--ink:#F6F1E7;--ok:#3E8E44}}
+:root{--bg:#F6F1E7;--card:#FFFDF8;--soft:#EFE6D3;--line:#E3D9C6;--text:#1E1B16;--muted:#6B6252;
+ --accent:#9C6B2E;--gold:#C9A227;--strong:#0E1420;--on-strong:#F6F1E7;--warm:#FFFAF0;
+ --danger:#B84A3E;--ok:#3E8E44;--shadow:#5a4a2a55}
+@media (prefers-color-scheme:dark){:root{--bg:#0E1420;--card:#161E2E;--soft:#1D2638;--line:#2A3346;
+ --text:#ECE7DD;--muted:#9AA3B2;--accent:#E3C66B;--gold:#C9A227;--strong:#C9A227;--on-strong:#0E1420;
+ --warm:#c9a22714;--danger:#E06C6C;--ok:#6FBF73;--shadow:#00000088}}
 *{box-sizing:border-box;margin:0;padding:0}
-body{font-family:-apple-system,"Segoe UI",system-ui,sans-serif;background:var(--bg);color:var(--text);
- padding:32px;line-height:1.5;min-height:100vh}
+body{font-family:"SF Arabic","Geeza Pro",-apple-system,"Segoe UI",system-ui,sans-serif;background:var(--bg);
+ color:var(--text);line-height:1.6;font-size:15px;min-height:100vh}
 [hidden]{display:none!important}   /* `hidden` must win over display:grid/flex rules */
-.wrap{max-width:760px;margin:0 auto}
-header{display:flex;align-items:center;gap:14px;margin-bottom:6px}
-header #quit{margin-inline-start:auto}
-.mono{width:46px;height:46px;border-radius:11px;background:var(--accent);display:grid;place-items:center}
+button,select,input,textarea{font:inherit;color:inherit}
+button{cursor:pointer}
+.en{color:var(--muted);font-size:.85em}
+.serif{font-family:Amiri,"Geeza Pro","Hoefler Text",Georgia,serif;font-weight:400}
+.wrap{max-width:740px;margin:0 auto;padding:22px 20px 80px}
+nav{display:flex;align-items:center;gap:10px}
+.mono{width:32px;height:32px;border-radius:9px;background:#C9A227;display:grid;place-items:center}
 .mono svg{display:block}
-h1{font-family:"Hoefler Text",Georgia,serif;font-size:30px;font-weight:600}
-.tag{color:var(--muted);font-size:14px;margin:0 0 24px 60px}
-.bar{display:flex;gap:10px;margin-bottom:14px}
-#url{flex:1;background:var(--surface);border:1px solid var(--line);border-radius:10px;
- padding:12px 14px;color:var(--text);font-size:14px;direction:ltr}
-#go{background:var(--accent);color:var(--ink);border:none;border-radius:10px;padding:0 22px;
- font-weight:600;font-size:14px;cursor:pointer}
+nav .name{font-size:20px}
+nav .sp,.sec .sp{margin-inline-start:auto}
+.link{background:none;border:none;color:var(--muted);font-size:13px;padding:4px 8px;border-radius:7px}
+.link:hover{color:var(--text);background:var(--soft)}
+.link:disabled{opacity:.55;cursor:default}
+.hero{text-align:center;margin:56px 0 24px}
+.hero h1{font-size:44px;line-height:1.25}
+.hero p{color:var(--muted);margin-top:6px}
+.box{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:8px;display:flex;
+ align-items:center;gap:6px;box-shadow:0 10px 30px -18px var(--shadow)}
+.box:focus-within{border-color:var(--accent)}
+.box select{border:none;background:var(--soft);border-radius:12px;padding:10px;font-size:14px}
+#url{flex:1;min-width:0;border:none;background:none;padding:12px 10px;font-size:16px;direction:ltr}
+#url:focus{outline:none}
+#go{background:var(--strong);color:var(--on-strong);border:none;border-radius:12px;padding:12px 24px;font-weight:600;margin-inline-start:auto}
 #go:disabled{opacity:.55;cursor:default}
-.adv{background:var(--surface);border:1px solid var(--line);border-radius:12px;margin-bottom:22px}
-.adv>summary{cursor:pointer;padding:12px 16px;font-size:13px;color:var(--muted);list-style:none;
- user-select:none}
-.adv>summary::-webkit-details-marker{display:none}
-.adv>summary::before{content:"▸ ";color:var(--accent)}
-.adv[open]>summary::before{content:"▾ "}
-.grid{display:grid;grid-template-columns:1fr 1fr;gap:10px 18px;padding:4px 16px 16px}
-.grid label{display:flex;align-items:center;gap:8px;color:var(--text);font-size:13px}
-.grid input[type=checkbox]{accent-color:var(--accent);width:16px;height:16px;flex:none}
-.grid select{background:var(--bg);border:1px solid var(--line);border-radius:8px;color:var(--text);
- padding:5px 8px;font-size:13px;margin-inline-start:auto}
-.sel{grid-column:1 / -1}
-.grid input[type=text],.grid input[type=number],.multi textarea,.kind select{background:var(--bg);
- border:1px solid var(--line);border-radius:8px;color:var(--text);padding:6px 8px;font:inherit;font-size:13px}
-.grid input[type=number]{width:80px}
-.grid .sel input[type=text]{flex:1;min-width:0}
-.multi{margin-bottom:14px;display:grid;gap:8px}
-.multi textarea{width:100%;min-height:110px;box-sizing:border-box;direction:ltr;font-family:ui-monospace,monospace}
+.multi{margin-top:10px;display:grid;gap:8px}
+.multi textarea{width:100%;min-height:110px;background:var(--card);border:1px solid var(--line);border-radius:14px;
+ padding:10px 12px;direction:ltr;font-family:ui-monospace,monospace;font-size:13px}
 .multi .row{display:flex;gap:14px;align-items:center;flex-wrap:wrap;font-size:13px;color:var(--muted)}
-.kind select{height:100%}
-.card{margin:0 16px 16px;text-align:center}
-.card img{max-width:100%;border-radius:10px;border:1px solid var(--line)}
-.multi input[type=number]{width:70px;background:var(--bg);border:1px solid var(--line);border-radius:8px;
- color:var(--text);padding:5px 8px}
-.grid input[type=color]{width:36px;height:30px;border:1px solid var(--line);border-radius:8px;
- background:var(--bg);padding:2px}
-#cardbtn{background:var(--bg);border:1px solid var(--accent);color:var(--accent2);border-radius:8px;
- padding:7px 14px;cursor:pointer;font:inherit;font-size:13px}
-#cardbtn:disabled{opacity:.5}
-.subs{margin:0 16px 14px;border:1px solid var(--line);border-radius:10px;padding:10px 12px}
-.subs h4{margin:0 0 8px;font-size:12px;color:var(--muted);font-weight:500}
-.subs .rows{display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:6px 14px;
- max-height:190px;overflow:auto}
-.subs label{display:flex;align-items:center;gap:7px;font-size:13px}
-.subs select{background:var(--bg);border:1px solid var(--line);border-radius:7px;color:var(--text);
- font-size:12px;padding:3px 4px;max-width:150px}
-.subs select.on{border-color:var(--accent);color:var(--accent2)}
-.subs .k{font-size:11px;color:var(--muted)}
-.style-row .controls{display:flex;gap:8px;margin-inline-start:auto;align-items:center}
-.style-row input[type=number]{width:60px;background:var(--bg);border:1px solid var(--line);
- border-radius:8px;color:var(--text);padding:5px 6px;font-size:13px}
-.style-row input[type=color]{width:36px;height:30px;border:1px solid var(--line);border-radius:8px;
- background:var(--bg);padding:2px;cursor:pointer}
-.preview{margin:0 16px 16px;height:120px;border-radius:10px;border:1px solid var(--line);
- background:
-  repeating-linear-gradient(45deg,rgba(255,255,255,.03) 0 10px,transparent 10px 20px),
-  linear-gradient(135deg,#1b2436,#0c1118);
+.hint{display:flex;justify-content:center;align-items:center;gap:10px;margin-top:8px;font-size:13px;color:var(--muted);flex-wrap:wrap}
+.hint b{color:var(--text);font-weight:600}
+.recipes{display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:10px;margin:26px 0 14px}
+.recipes input{position:absolute;opacity:0;pointer-events:none}
+.rc{display:block;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px 14px;cursor:pointer;position:relative}
+.rc b{display:block;font-size:14.5px}
+.rc span{display:block;font-size:12px;color:var(--muted)}
+input:checked+.rc{border-color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent);background:var(--warm)}
+input:checked+.rc::after{content:"✓";position:absolute;top:10px;inset-inline-end:12px;color:var(--accent);font-weight:700}
+input:focus-visible+.rc{outline:2px solid var(--accent);outline-offset:2px}
+.sentence{background:var(--soft);border-radius:14px;padding:14px 16px;font-size:14.5px}
+.sentence b{color:var(--strong);font-weight:600;border-bottom:1.5px dashed var(--gold)}
+@media (prefers-color-scheme:dark){.sentence b{color:var(--accent)}}
+details.fine{margin-top:10px;background:var(--card);border:1px solid var(--line);border-radius:14px}
+details.fine>summary{list-style:none;padding:12px 16px;cursor:pointer;color:var(--muted);font-size:13.5px;user-select:none}
+details.fine>summary::-webkit-details-marker{display:none}
+details.fine>summary::before{content:"＋ ";color:var(--accent)}
+details.fine[open]>summary::before{content:"－ "}
+.groups{padding:4px 16px 16px;display:grid;gap:20px}
+.grp h3{font-size:12px;font-weight:600;color:var(--accent);letter-spacing:.03em;margin-bottom:8px}
+.opts{display:grid;grid-template-columns:1fr 1fr;gap:8px 18px}
+.opt{display:flex;align-items:center;gap:8px;font-size:13.5px;min-width:0}
+.opt input[type=checkbox]{accent-color:var(--accent);width:16px;height:16px;flex:none}
+.opt input[type=text],.opt input[type=number],.opt select{margin-inline-start:auto;border:1px solid var(--line);
+ background:var(--bg);border-radius:8px;padding:4px 8px;font-size:13px;width:130px;min-width:0}
+.opt input[type=text]{direction:ltr}
+.opt input[type=color]{margin-inline-start:auto;width:36px;height:28px;border:1px solid var(--line);border-radius:8px;background:var(--bg);padding:2px;cursor:pointer}
+.full{grid-column:1/-1}
+.preview{height:120px;border-radius:12px;background:
+  repeating-linear-gradient(45deg,rgba(255,255,255,.03) 0 10px,transparent 10px 20px),linear-gradient(160deg,#3b4a63,#121a28);
  display:flex;align-items:flex-end;justify-content:center;overflow:hidden}
-.preview b{font-family:"Cairo","Geeza Pro",sans-serif;color:#fff;font-size:28px;font-weight:400;
- padding-bottom:24px;text-align:center;direction:rtl;max-width:92%;
- text-shadow:0 0 1.6px #000,0 0 1.6px #000,1px 1px .8px #000}
-.job{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:14px 16px;margin-bottom:12px}
-.jtop{display:flex;justify-content:space-between;align-items:center;font-size:13px;margin-bottom:8px;gap:10px}
-.jtop .u{color:var(--muted);direction:ltr;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.state{font-weight:600}
-.state.completed{color:var(--ok)} .state.failed,.state.canceled{color:var(--danger)}
-.pbar{height:7px;background:var(--line);border-radius:999px;overflow:hidden}
-.pbar i{display:block;height:100%;background:linear-gradient(90deg,var(--accent),var(--accent2));transition:width .3s}
-.pbar i.done{background:var(--ok)}
-.meta{color:var(--muted);font-size:12px;margin-top:7px;direction:ltr;text-align:start;
- font-variant-numeric:tabular-nums}
-.files{margin-top:7px;font-size:12px}
-.files a,.files span{color:var(--text);direction:ltr;display:block;overflow:hidden;
- text-overflow:ellipsis;white-space:nowrap}
-.x{color:var(--muted);cursor:pointer;background:none;border:1px solid var(--line);border-radius:8px;
- padding:3px 10px;font-size:12px;flex:none}
-.empty{color:var(--muted);text-align:center;padding:30px}
-.err{color:var(--danger);font-size:12px;margin-top:6px}
-.jbtns{display:flex;gap:6px;align-items:center;flex-wrap:wrap;justify-content:flex-end}
-.jtools{display:flex;justify-content:flex-start;margin-bottom:10px}
-.editor{position:fixed;inset:0;background:rgba(0,0,0,.6);display:flex;align-items:center;
- justify-content:center;z-index:50;padding:20px}
-.editor[hidden]{display:none}
-.ed-box{background:var(--surface);border:1px solid var(--line);border-radius:14px;
- width:min(680px,100%);max-height:86vh;display:flex;flex-direction:column;overflow:hidden}
-.ed-head{display:flex;align-items:center;gap:10px;padding:14px 16px;border-bottom:1px solid var(--line)}
-.ed-head select{background:var(--bg);border:1px solid var(--line);border-radius:8px;color:var(--text);padding:5px 8px}
+.preview b{font-family:"Cairo","Geeza Pro",sans-serif;color:#fff;font-size:28px;font-weight:400;padding-bottom:24px;
+ text-align:center;direction:rtl;max-width:92%;text-shadow:0 0 1.6px #000,0 0 1.6px #000,1px 1px .8px #000}
+.card{text-align:center}
+.card img{max-width:100%;border-radius:10px;border:1px solid var(--line)}
+.subs{border:1px solid var(--line);border-radius:10px;padding:10px 12px}
+.subs h4{margin:0 0 8px;font-size:12px;color:var(--muted);font-weight:500}
+.subs .rows{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:6px 14px;max-height:190px;overflow:auto}
+.subs label{display:flex;align-items:center;gap:7px;font-size:13px}
+.subs select{background:var(--bg);border:1px solid var(--line);border-radius:7px;font-size:12px;padding:3px 4px;max-width:150px}
+.subs select.on{border-color:var(--accent);color:var(--accent)}
+.subs .k{font-size:11px;color:var(--muted)}
+.btn{border:1px solid var(--line);background:var(--bg);border-radius:9px;padding:4px 11px;font-size:12.5px}
+.btn:hover{border-color:var(--accent)}
+.btn:disabled{opacity:.5}
+.btn.dark{background:var(--strong);color:var(--on-strong);border-color:var(--strong)}
+.sec{display:flex;align-items:baseline;gap:10px;margin:44px 0 12px}
+.sec h2{font-size:24px}
+.job{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:16px;margin-bottom:12px}
+.jt{display:flex;align-items:center;gap:12px}
+.ttl{flex:1;min-width:0}
+.ttl b,.ttl .u{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;direction:ltr;text-align:end}
+.ttl b{font-weight:600}
+.ttl .u{font-size:12px;color:var(--muted)}
+.ring{--p:0;width:46px;height:46px;border-radius:50%;flex:none;display:grid;place-items:center;font-size:12px;font-weight:600;
+ background:radial-gradient(closest-side,var(--card) 78%,transparent 80%),conic-gradient(var(--gold) calc(var(--p)*1%),var(--soft) 0)}
+.ring.ok{background:radial-gradient(closest-side,var(--card) 78%,transparent 80%),conic-gradient(var(--ok) 100%,var(--soft) 0);color:var(--ok)}
+.ring.bad{background:radial-gradient(closest-side,var(--card) 78%,transparent 80%),conic-gradient(var(--danger) 100%,var(--soft) 0);color:var(--danger)}
+.ring.wait{background:radial-gradient(closest-side,var(--card) 78%,transparent 80%),conic-gradient(var(--line) 100%,var(--soft) 0);color:var(--muted)}
+.steps{display:flex;gap:4px;margin:12px 0 0;font-size:12px;color:var(--muted)}
+.steps span{flex:1;text-align:center;padding-top:6px;border-top:3px solid var(--line)}
+.steps .d{border-color:var(--ok);color:var(--text)}
+.steps .c{border-color:var(--gold);color:var(--text);font-weight:600}
+.jm{display:flex;align-items:center;gap:8px;margin-top:10px;font-size:12.5px;color:var(--muted);flex-wrap:wrap}
+.jm .sp{margin-inline-start:auto}
+.jm .m{direction:ltr;unicode-bidi:isolate;font-variant-numeric:tabular-nums}
+.file{direction:ltr;unicode-bidi:isolate;background:var(--soft);border-radius:7px;padding:1px 8px;font-size:12px;color:var(--text);
+ max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.err{margin-top:10px;background:color-mix(in srgb,var(--danger) 10%,transparent);border-radius:10px;padding:8px 12px;font-size:13px;color:var(--danger)}
+.empty{color:var(--muted);text-align:center;padding:30px;border:1px dashed var(--line);border-radius:16px}
+.editor{position:fixed;inset:0;background:#1e1b1688;display:flex;align-items:flex-end;justify-content:center;z-index:50}
+.ed-box{background:var(--card);border-radius:20px 20px 0 0;width:min(760px,100%);max-height:82vh;display:flex;flex-direction:column;overflow:hidden}
+.ed-head{display:flex;align-items:center;gap:10px;padding:16px 20px;border-bottom:1px solid var(--line)}
+.ed-head b{font-size:22px}
+.ed-head select{border:1px solid var(--line);background:var(--bg);border-radius:8px;padding:4px 8px;direction:ltr;max-width:50%}
 .ed-head .sp{margin-inline-start:auto}
-.ed-body{overflow:auto;padding:6px 16px}
-.cue{display:flex;gap:10px;padding:8px 0;border-bottom:1px solid var(--line)}
-.cue .t{color:var(--muted);font-size:11px;direction:ltr;flex:none;width:118px;
- font-variant-numeric:tabular-nums;padding-top:7px}
-.cue textarea{flex:1;background:var(--bg);border:1px solid var(--line);border-radius:8px;
- color:var(--text);font:inherit;font-size:14px;padding:6px 8px;resize:vertical;min-height:38px;direction:rtl}
-.ed-foot{display:flex;gap:10px;padding:14px 16px;border-top:1px solid var(--line)}
-.ed-foot button{border-radius:9px;padding:8px 16px;font-size:13px;font-weight:600;cursor:pointer;
- border:1px solid var(--line);background:var(--bg);color:var(--text)}
-.ed-foot .primary{background:var(--accent);color:var(--ink);border:none}
-.ed-foot .sp{margin-inline-start:auto}
-:focus-visible{outline:2px solid var(--accent2);outline-offset:2px}
+.ed-body{overflow:auto;padding:6px 20px}
+.cue{display:flex;gap:12px;padding:10px 0;border-bottom:1px dashed var(--line)}
+.cue .t{font-size:11.5px;color:var(--muted);direction:ltr;white-space:nowrap;flex:none;padding-top:8px;font-variant-numeric:tabular-nums}
+.cue textarea{flex:1;border:1px solid var(--line);background:var(--bg);border-radius:10px;padding:8px 10px;font-size:16px;
+ min-height:44px;resize:vertical;direction:rtl}
+.ed-foot{display:flex;gap:8px;padding:14px 20px;border-top:1px solid var(--line)}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+@media (max-width:640px){.opts{grid-template-columns:1fr}.hero h1{font-size:34px}.hero{margin-top:36px}
+ .box{flex-wrap:wrap}#url{flex-basis:100%;order:-1}}
 /* High-contrast: follows the OS "increase contrast" setting (no toggle, no JS). */
 @media (prefers-contrast:more){
  :root{--muted:var(--text);--line:var(--text)}
- #url,.job,.x,.adv{border-width:2px}
- #go,.x{outline:1px solid currentColor}
+ .box,.job,.btn,.rc,details.fine{border-width:2px}
+ #go,.btn{outline:1px solid currentColor}
 }
 """
 
@@ -154,17 +166,20 @@ def render_index(token: str, ensure_arabic: bool = False) -> str:
 <title>Tarjim — ترجِم</title>
 <style>{_CSS}</style></head>
 <body><div class="wrap">
-  <header><div class="mono">{_MARK}</div><h1>Tarjim&nbsp;<span style="font-family:'Geeza Pro'">ترجِم</span></h1>
-    <button type="button" id="quit" class="x" title="أوقف ترجِم (تُستأنف التنزيلات عند التشغيل التالي) · Stop Tarjim (downloads resume next time)">إيقاف · Quit</button></header>
-  <p class="tag">نزّل الفيديو مع ترجماته — بإتقان · Download video with subtitles</p>
-  <div class="bar">
-    <span class="kind"><select id="kind" title="نوع المهمة · Job type">
+  <nav><div class="mono">{_MARK}</div><span class="name serif">ترجِم <span class="en">Tarjim</span></span><span class="sp"></span>
+    <button type="button" id="quit" class="link" title="أوقف ترجِم (تُستأنف التنزيلات عند التشغيل التالي) · Stop Tarjim (downloads resume next time)">إيقاف ترجِم · Quit</button></nav>
+  <section class="hero">
+    <h1 class="serif">ماذا نُنزّل اليوم؟</h1>
+    <p>ألصق رابطًا، ونُحضر الفيديو بترجمة عربية متقنة · <span class="en">Paste a link, get it with Arabic subtitles</span></p>
+  </section>
+  <div class="box">
+    <select id="kind" title="نوع المهمة · Job type">
       <option value="single">فيديو · Video</option>
       <option value="playlist">قائمة تشغيل · Playlist</option>
       <option value="batch">دفعة روابط · Batch</option>
       <option value="course">دورة (JSON) · Course</option>
-    </select></span>
-    <input id="url" type="text" placeholder="ألصق رابط فيديو… / Paste a URL…" dir="ltr">
+    </select>
+    <input id="url" type="text" placeholder="ألصق رابط فيديو… / Paste a URL…" dir="ltr" aria-label="الرابط · URL">
     <button id="go">تنزيل</button>
   </div>
   <div class="multi" id="multi" hidden>
@@ -176,27 +191,61 @@ def render_index(token: str, ensure_arabic: bool = False) -> str:
       <label>يبدأ من · Start <input id="startnum" type="number" min="0" value="1"></label>
     </div>
   </div>
-  <details class="adv">
-    <summary>خيارات · Options</summary>
-    <div class="grid">
-      <label class="sel">الترجمة المحروقة · Burn subtitles
-        <select id="burnsel">
-          <option value="">بلا · None</option>
-          <option value="ar">العربية · Arabic</option>
-          <option value="en">الإنجليزية · English</option>
-          <option value="ar+en">العربية + الإنجليزية · Both</option>
-        </select>
-      </label>
-      <label><input id="ar" type="checkbox"{checked}> ترجمة عربية تلقائية · Auto Arabic subtitles</label>
-      <label class="sel">توليد لغات أخرى · Also generate
-        <input id="genl" type="text" maxlength="40" placeholder="fr,tr" dir="ltr" autocomplete="off">
-      </label>
-      <label><input id="embed" type="checkbox"> تضمين الترجمة كمسار · Embed subtitle track</label>
-      <label><input id="audio" type="checkbox"> صوت فقط · Audio only</label>
-      <label><input id="thumb" type="checkbox"> الصورة المصغّرة · Thumbnail</label>
-      <label><input id="arnorm" type="checkbox"> تطبيع عربي · Normalize Arabic</label>
-      <label class="sel">الجودة القصوى · Max quality
-        <span class="controls">
+  <div class="hint"><span id="found"></span>
+    <button type="button" id="probe" class="link" title="افحص الجودات والترجمات المتاحة قبل التنزيل · List qualities and subtitles before downloading">فحص الرابط · Probe</button></div>
+
+  <div class="recipes" id="preset" role="radiogroup" aria-label="إعداد جاهز · Preset">
+    <label><input type="radio" name="preset" value="" checked><span class="rc"><b>كما أختار</b><span>بلا إعداد · My options</span></span></label>
+    <label><input type="radio" name="preset" value="share"><span class="rc"><b>للمشاركة</b><span>share · 1080p</span></span></label>
+    <label><input type="radio" name="preset" value="archive"><span class="rc"><b>للأرشيف</b><span>archive · أعلى جودة</span></span></label>
+    <label><input type="radio" name="preset" value="social"><span class="rc"><b>للتواصل</b><span>social · محروقة</span></span></label>
+    <label><input type="radio" name="preset" value="whatsapp"><span class="rc"><b>واتساب</b><span>whatsapp · ≤64MB</span></span></label>
+    <label><input type="radio" name="preset" value="study"><span class="rc"><b>للدراسة</b><span>study · مسار + محروقة</span></span></label>
+    <label><input type="radio" name="preset" value="coursera"><span class="rc"><b>كورسيرا</b><span>coursera · محاضرات ar+en</span></span></label>
+  </div>
+
+  <p class="sentence" id="summary" aria-live="polite"></p>
+
+  <details class="fine">
+    <summary>ضبط دقيق · Fine-tune</summary>
+    <div class="groups">
+      <div class="grp"><h3>الترجمة · SUBTITLES</h3><div class="opts">
+        <label class="opt"><input id="ar" type="checkbox"{checked}> ترجمة عربية تلقائية · Auto Arabic</label>
+        <label class="opt">توليد لغات أخرى · Also <input id="genl" type="text" maxlength="40" placeholder="fr,tr" dir="ltr" autocomplete="off"></label>
+        <label class="opt"><input id="embed" type="checkbox"> تضمين كمسار · Embed track</label>
+        <label class="opt"><input id="arnorm" type="checkbox"> تطبيع عربي · Normalize</label>
+        <label class="opt"><input id="clean" type="checkbox"> تنظيف الترجمة · Clean</label>
+        <label class="opt"><input id="whisper" type="checkbox"> بلا ترجمة؟ Whisper ثم حرق</label>
+        <label class="opt">إزاحة (ث) · Offset s <input id="offset" type="number" step="0.1" placeholder="0"></label>
+        <label class="opt">مسارات ثنائية · Dual <input id="dual" type="text" maxlength="40" placeholder="ar+en,ar+fr" dir="ltr" autocomplete="off"></label>
+        <div class="subs full" id="subs" hidden>
+          <h4>الترجمات المتاحة — اختر مكان كل ترجمة · Available subtitles — choose where each one goes</h4>
+          <div class="rows" id="subrows"></div>
+        </div>
+      </div></div>
+      <div class="grp"><h3>الحرق · BURN-IN</h3><div class="opts">
+        <label class="opt">الترجمة المحروقة · Burn
+          <select id="burnsel">
+            <option value="">بلا · None</option>
+            <option value="ar">العربية · Arabic</option>
+            <option value="en">الإنجليزية · English</option>
+            <option value="ar+en">العربية + الإنجليزية · Both</option>
+          </select></label>
+        <label class="opt">الخط · Font <input id="font" type="text" maxlength="64" list="fontlist" placeholder="Amiri" autocomplete="off"></label>
+        <datalist id="fontlist"></datalist>
+        <label class="opt">اللون · Colour <input id="color" type="color" value="#ffffff"></label>
+        <label class="opt">الحجم · Size <input id="size" type="number" min="12" max="72" placeholder="28"></label>
+        <label class="opt">الحدّ · Outline <input id="outline" type="number" min="0" max="6" step="0.2" placeholder="1.6"></label>
+        <label class="opt">لون الحدّ · Outline colour <input id="ocolor" type="color" value="#000000"></label>
+        <label class="opt">الهامش · Margin <input id="margin" type="number" min="0" max="120" placeholder="24"></label>
+        <label class="opt">الظل · Shadow <input id="shadow" type="number" min="0" max="10" step="0.5" placeholder="0"></label>
+        <label class="opt">حجم السطر العلوي · Top line <input id="topsize" type="number" min="8" max="200" placeholder="22"></label>
+        <span class="opt"><button type="button" id="cardbtn" class="btn">معاينة حقيقية · Style card</button></span>
+        <div class="preview full"><b id="pv">نموذج ترجمة عربية · 123</b></div>
+        <div class="card full"><img id="card" alt="" hidden></div>
+      </div></div>
+      <div class="grp"><h3>الملف · OUTPUT</h3><div class="opts">
+        <label class="opt">الجودة القصوى · Max quality
           <select id="quality">
             <option value="">تلقائي · Auto</option>
             <option value="2160">2160p (4K)</option>
@@ -204,80 +253,38 @@ def render_index(token: str, ensure_arabic: bool = False) -> str:
             <option value="1080">1080p</option>
             <option value="720">720p</option>
             <option value="480">480p</option>
-          </select>
-          <button type="button" id="probe" title="افحص الجودات والترجمات المتاحة قبل التنزيل · List qualities and subtitles before downloading">فحص · Probe</button>
-        </span>
-      </label>
-      <label class="sel style-row">تنسيق الحرق · Burn style
-        <span class="controls">
-          <input id="color" type="color" value="#ffffff" title="اللون · Colour">
-          <input id="size" type="number" min="12" max="72" placeholder="28" title="الحجم · Size">
-          <input id="outline" type="number" min="0" max="6" step="0.2" placeholder="1.6" title="الحدّ · Outline">
-          <input id="margin" type="number" min="0" max="120" placeholder="24" title="الهامش · Margin">
-        </span>
-      </label>
+          </select></label>
+        <label class="opt">مقطع · Clip <input id="clip" type="text" maxlength="40" placeholder="0:30-1:45" dir="ltr"></label>
+        <label class="opt"><input id="audio" type="checkbox"> صوت فقط · Audio only</label>
+        <label class="opt"><input id="thumb" type="checkbox"> الصورة المصغّرة · Thumbnail</label>
+        <label class="opt">الحجم الأقصى MB · Max size <input id="maxsize" type="number" min="1" placeholder="64"></label>
+        <label class="opt">CRF <input id="crf" type="number" min="0" max="51" placeholder="18"></label>
+        <label class="opt"><input id="hw" type="checkbox"> ترميز بالعتاد · Hardware encode</label>
+        <label class="opt"><input id="archive" type="checkbox"> تخطّي ما نُزّل سابقًا · Skip downloaded</label>
+        <label class="opt">SponsorBlock
+          <select id="sponsor">
+            <option value="">بلا · Off</option>
+            <option value="mark">تعليم المقاطع · Mark chapters</option>
+            <option value="remove">حذف المقاطع · Remove segments</option>
+          </select></label>
+        <label class="opt">اسم الملف · File name <input id="fname" type="text" maxlength="200" placeholder="%(title)s" autocomplete="off"></label>
+      </div></div>
     </div>
-    <div class="subs" id="subs" hidden>
-      <h4>الترجمات المتاحة — اختر مكان كل ترجمة · Available subtitles — choose where each one goes</h4>
-      <div class="rows" id="subrows"></div>
-    </div>
-    <div class="preview"><b id="pv">نموذج ترجمة عربية · 123</b></div>
   </details>
-  <details class="adv">
-    <summary>متقدّم · Advanced</summary>
-    <div class="grid">
-      <label class="sel">إعداد جاهز · Preset
-        <select id="preset">
-          <option value="">بلا · None</option>
-          <option value="archive">archive — أعلى جودة</option>
-          <option value="share">share — 1080p</option>
-          <option value="social">social — محروقة</option>
-          <option value="whatsapp">whatsapp — ≤64MB</option>
-          <option value="study">study — مسار + محروقة</option>
-          <option value="coursera">coursera — محاضرات ar+en</option>
-        </select>
-      </label>
-      <label><input id="whisper" type="checkbox"> بلا ترجمة؟ Whisper ثم حرق · None? Whisper + burn</label>
-      <label><input id="clean" type="checkbox"> تنظيف الترجمة · Clean subtitles</label>
-      <label><input id="hw" type="checkbox"> ترميز بالعتاد · Hardware encode</label>
-      <label><input id="archive" type="checkbox"> تخطّي ما نُزّل سابقًا · Skip downloaded</label>
-      <label class="sel">مسارات ثنائية مدمجة · Merged dual tracks
-        <input id="dual" type="text" maxlength="40" placeholder="ar+en,ar+fr" dir="ltr" autocomplete="off"></label>
-      <label>CRF <input id="crf" type="number" min="0" max="51" placeholder="18"></label>
-      <label>الحجم الأقصى MB · Max size <input id="maxsize" type="number" min="1" placeholder="64"></label>
-      <label>مقطع · Clip <input id="clip" type="text" maxlength="40" placeholder="0:30-1:45" dir="ltr"></label>
-      <label>إزاحة الترجمة (ث) · Offset s <input id="offset" type="number" step="0.1" placeholder="0"></label>
-      <label class="sel">SponsorBlock
-        <select id="sponsor">
-          <option value="">بلا · Off</option>
-          <option value="mark">تعليم المقاطع · Mark chapters</option>
-          <option value="remove">حذف المقاطع · Remove segments</option>
-        </select>
-      </label>
-      <label class="sel">اسم الملف · File name
-        <input id="fname" type="text" maxlength="200" placeholder="%(title)s" autocomplete="off"></label>
-      <label class="sel">الخط · Font
-        <input id="font" type="text" maxlength="64" list="fontlist" placeholder="Amiri" autocomplete="off">
-        <datalist id="fontlist"></datalist></label>
-      <label>لون الحدّ · Outline colour <input id="ocolor" type="color" value="#000000"></label>
-      <label>الظل · Shadow <input id="shadow" type="number" min="0" max="10" step="0.5" placeholder="0"></label>
-      <label>حجم السطر العلوي · Top line size <input id="topsize" type="number" min="8" max="200" placeholder="22"></label>
-      <label class="sel"><button type="button" id="cardbtn">معاينة التنسيق · Style card</button></label>
-    </div>
-    <div class="card"><img id="card" alt="" hidden></div>
-  </details>
+
+  <div class="sec"><h2 class="serif">تنزيلاتك</h2><span class="en">Your downloads</span><span class="sp"></span>
+    <button type="button" id="clearfin" class="link" hidden>مسح المنتهية · Clear finished</button></div>
   <div id="jobs"><div class="empty">لا تنزيلات بعد · No downloads yet</div></div>
 </div>
 <div class="editor" id="editor" hidden>
   <div class="ed-box">
-    <div class="ed-head"><b>تحرير الترجمة · Edit subtitles</b>
+    <div class="ed-head"><b class="serif">راجع الترجمة · Edit subtitles</b>
       <select id="edsel"></select>
-      <button class="x sp" id="edclose">إغلاق · Close</button></div>
+      <button class="btn sp" id="edclose">إغلاق · Close</button></div>
     <div class="ed-body" id="edbody"></div>
     <div class="ed-foot">
-      <button class="primary" id="edsave">حفظ · Save</button>
-      <button id="edburn">حفظ وحرق · Save &amp; burn</button>
-      <span class="sp"></span>
+      <button class="btn dark" id="edsave">حفظ · Save</button>
+      <button class="btn" id="edburn">حفظ وحرق · Save &amp; burn</button>
     </div>
   </div>
 </div>
@@ -292,6 +299,8 @@ const $ = (id) => document.getElementById(id);
 const STATE_AR = {queued:'في الانتظار',probing:'جارٍ الفحص',ready:'جاهز',downloading:'يُنزّل',
   paused:'متوقّف',postprocessing:'المعالجة النهائية',completed:'اكتمل',failed:'فشل',canceled:'أُلغي'};
 const ACTIVE = ['downloading','probing','ready','paused','queued','postprocessing'];
+const STAGES = ['فحص','تنزيل','معالجة','جاهز'];
+const STAGE = {queued:0, probing:0, ready:1, downloading:1, postprocessing:2, completed:3};
 
 async function jget(p){ const r = await fetch(p,{headers:H}); return r.json(); }
 async function jpost(p,b){ const r = await fetch(p,{method:'POST',headers:H,body:JSON.stringify(b||{})}); return r.json(); }
@@ -311,38 +320,43 @@ function render(jobs){
   const box = $('jobs');
   if(!jobs.length){ box.innerHTML='<div class="empty">لا تنزيلات بعد · No downloads yet</div>'; return; }
   const TERMINAL = ['completed','failed','canceled'];
-  const tools = jobs.some(j=> TERMINAL.includes(j.state))
-    ? '<div class="jtools"><button id="clearfin">مسح المنتهية · Clear finished</button></div>' : '';
-  box.innerHTML = tools + jobs.map(j=>{
+  $('clearfin').hidden = !jobs.some(j=> TERMINAL.includes(j.state));
+  box.innerHTML = jobs.map(j=>{
     const terminal = TERMINAL.includes(j.state);
     const paused = !!j.paused, waiting = !!j.waiting;
     const active = ACTIVE.includes(j.state) && !terminal && !paused && !waiting;
-    const pct = j.state==='completed' ? 100 : Math.round(j.progress||0);
-    let st = STATE_AR[j.state]||j.state;
-    if(paused) st = 'موقوف · Paused';
-    else if(waiting) st = 'في الطابور · Queued #'+j.pos;
-    const m = active ? meta(j) : '';
-    const files = (j.state==='completed' && (j.files||[]).length)
-      ? `<div class="files">${j.files.map(f=>`<span>${esc(base(f))}</span>`).join('')}</div>` : '';
     const done = j.state==='completed';
     const failed = j.state==='failed' || j.state==='canceled';
-    const btns = j.burning ? `<span class="meta">${esc(j.burn_info||'جارٍ الحرق… · Burning…')}</span><button class="x" data-burnx="${esc(j.id)}">إلغاء الحرق · Stop burn</button>`
-      : done ? `<button class="x" data-ed="${esc(j.id)}">✎ الترجمة · Subtitles</button>` : '';
-    return `<div class="job">
-      <div class="jtop"><span class="u">${esc(j.url)}</span>
-        <span class="state ${esc(paused?'paused':j.state)}">${st}</span>
-        <span class="jbtns">${btns}
-        ${waiting?`<button class="x" data-up="${esc(j.id)}" title="قدّم · Earlier">▲</button><button class="x" data-down="${esc(j.id)}" title="أخّر · Later">▼</button>`:''}
-        ${paused?`<button class="x" data-resume="${esc(j.id)}">▶ استئناف · Resume</button>`:''}
-        ${(active||waiting)?`<button class="x" data-pause="${esc(j.id)}">⏸ إيقاف · Pause</button>`:''}
-        ${failed?`<button class="x" data-retry="${esc(j.id)}">↻ إعادة · Retry</button>`:''}
-        ${terminal?`<button class="x" data-rm="${esc(j.id)}">🗑 إزالة · Remove</button>`:''}
-        ${(active||waiting||paused)?`<button class="x" data-id="${esc(j.id)}">إلغاء</button>`:''}</span></div>
-      <div class="pbar"><i class="${pct>=100?'done':''}" style="width:${pct}%"></i></div>
-      ${m?`<div class="meta">${m}</div>`:''}
-      ${files}
+    const pct = done ? 100 : Math.round(j.progress||0);
+    let st = STATE_AR[j.state]||j.state;
+    if(paused) st = 'موقوف عند <bdi dir="ltr">'+pct+'%</bdi> · Paused';
+    else if(waiting) st = 'في الطابور · Queued #'+j.pos;
+    const ring = done ? ['ok','✓'] : failed ? ['bad','!'] : paused ? ['wait','⏸']
+      : waiting ? ['wait','#'+esc(j.pos)] : ['', pct+'%'];
+    // the stages the job's own state tells apart (no per-step data from the server)
+    const at = j.burning ? 2 : STAGE[j.state];
+    const steps = (active || j.burning) && at != null
+      ? `<div class="steps">${STAGES.map((s,i)=>`<span class="${i<at?'d':i===at?'c':''}">${s}</span>`).join('')}</div>` : '';
+    const files = (done && (j.files||[]).length)
+      ? j.files.map(f=>`<span class="file">${esc(base(f))}</span>`).join('') : '';
+    const info = j.burning ? esc(j.burn_info||'جارٍ الحرق… · Burning…')
+      : active ? `<span class="m">${meta(j)}</span> ${st}` : files ? '' : st;
+    const title = done && (j.files||[]).length ? base(j.files[0]) : j.url;
+    return `<article class="job">
+      <div class="jt"><div class="ring ${ring[0]}" style="--p:${pct}">${ring[1]}</div>
+        <div class="ttl"><b>${esc(title)}</b>${title!==j.url?`<span class="u">${esc(j.url)}</span>`:''}</div></div>
+      ${steps}
       ${j.error?`<div class="err">${esc(j.error)}</div>`:''}
-    </div>`;
+      <div class="jm">${files}<span>${info}</span><span class="sp"></span>
+        ${j.burning?`<button class="btn" data-burnx="${esc(j.id)}">إلغاء الحرق · Stop burn</button>`
+          : done?`<button class="btn dark" data-ed="${esc(j.id)}">✎ راجع الترجمة · Subtitles</button>`:''}
+        ${waiting?`<button class="btn" data-up="${esc(j.id)}" title="قدّم · Earlier">▲</button><button class="btn" data-down="${esc(j.id)}" title="أخّر · Later">▼</button>`:''}
+        ${paused?`<button class="btn dark" data-resume="${esc(j.id)}">▶ استئناف · Resume</button>`:''}
+        ${(active||waiting)?`<button class="btn" data-pause="${esc(j.id)}">⏸ إيقاف · Pause</button>`:''}
+        ${failed?`<button class="btn dark" data-retry="${esc(j.id)}">↻ إعادة · Retry</button>`:''}
+        ${terminal?`<button class="btn" data-rm="${esc(j.id)}">إزالة · Remove</button>`:''}
+        ${(active||waiting||paused)?`<button class="btn" data-id="${esc(j.id)}">إلغاء · Cancel</button>`:''}</div>
+    </article>`;
   }).join('');
   box.querySelectorAll('[data-id]').forEach(b=> b.onclick=()=> jpost('/api/jobs/'+b.dataset.id+'/cancel'));
   box.querySelectorAll('[data-burnx]').forEach(b=> b.onclick=()=> jpost('/api/jobs/'+b.dataset.burnx+'/burn/cancel').then(tick));
@@ -353,8 +367,8 @@ function render(jobs){
   box.querySelectorAll('[data-resume]').forEach(b=> b.onclick=()=> jpost('/api/jobs/'+b.dataset.resume+'/resume').then(tick));
   box.querySelectorAll('[data-up]').forEach(b=> b.onclick=()=> jpost('/api/jobs/'+b.dataset.up+'/move',{dir:'up'}).then(tick));
   box.querySelectorAll('[data-down]').forEach(b=> b.onclick=()=> jpost('/api/jobs/'+b.dataset.down+'/move',{dir:'down'}).then(tick));
-  const cf=$('clearfin'); if(cf) cf.onclick=()=> jpost('/api/jobs/clear').then(tick);
 }
+$('clearfin').onclick = ()=> jpost('/api/jobs/clear').then(tick);
 
 async function tick(){ try{ const d = await jget('/api/jobs'); render(d.jobs||[]); }catch(e){} }
 
@@ -378,7 +392,8 @@ function collectOpts(url){
   if($('outline').value) o.sub_outline = parseFloat($('outline').value);
   if($('margin').value) o.sub_margin = parseInt($('margin').value, 10);
   const v = (id)=> $(id).value.trim();
-  if(v('preset')) o.preset = v('preset');
+  const pre = $('preset').querySelector('input:checked');
+  if(pre && pre.value) o.preset = pre.value;
   if($('whisper').checked) o.whisper = true;
   if($('clean').checked) o.clean_subs = true;
   if($('hw').checked) o.hw = true;
@@ -449,6 +464,27 @@ function updatePreview(){
 });
 updatePreview();
 
+// one plain sentence of what Download will do, from the options as they stand
+const BURN_AR = {ar:'العربية', en:'الإنجليزية', 'ar+en':'العربية + الإنجليزية'};
+function summary(){
+  const b = (s)=> '<b>' + esc(s) + '</b>';
+  const pre = $('preset').querySelector('input:checked');
+  const q = $('quality').value, bs = $('burnsel').value, gen = $('genl').value.trim(), clip = $('clip').value.trim();
+  const parts = [];
+  if(pre && pre.value) parts.push('بالإعداد الجاهز ' + b(pre.value) + ' (يتقدّم على ما يخالفه)');
+  parts.push($('audio').checked ? 'سيُنزَّل ' + b('الصوت فقط')
+    : 'سيُنزَّل الفيديو بجودة ' + b(q ? q + 'p' : 'أفضل المتاح'));
+  if(clip) parts.push('المقطع ' + b(clip) + ' فقط');
+  if($('ar').checked) parts.push('مع ترجمة ' + b('عربية') + ' تُترجَم آليًا إن لم تتوفر');
+  if(gen) parts.push('وتُولَّد أيضًا ' + b(gen));
+  if(bs) parts.push('وتُحرَق ' + b(BURN_AR[bs] || bs) + ' على الصورة');
+  if($('embed').checked) parts.push('وتُضمَّن الترجمة كمسار');
+  $('summary').innerHTML = parts.join('، ') + '.';
+}
+document.addEventListener('change', summary);
+document.addEventListener('input', summary);
+summary();
+
 $('go').onclick = async ()=>{
   const k = $('kind').value, url = $('url').value.trim();
   if((k === 'single' || k === 'playlist') ? !url : !$('multitext').value.trim()) return;
@@ -507,6 +543,9 @@ $('probe').onclick = async ()=>{
       q.appendChild(o);
     }
     renderSubs((d && d.subtitles) || []);
+    $('found').textContent = (d && d.title ? 'وُجد: ' + d.title + ' · ' : '')
+      + hs.length + ' جودة · ' + ((d && d.subtitles) || []).length + ' ترجمة';
+    summary();
     b.textContent = hs.length ? (hs.length + ' جودة · formats') : 'لا جودات · none';
   }catch(e){ b.textContent = 'تعذّر · failed'; }
   finally{ b.disabled = false; setTimeout(()=>{ b.textContent = was; }, 2500); }
