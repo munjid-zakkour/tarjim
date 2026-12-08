@@ -709,7 +709,7 @@ def create_app(out_dir: str = ".", token: str | None = None,
     def read_subs(job_id: str, name: str, request: Request):
         require_auth(request)
         path = _srt_path(job_id, name)
-        cues = _subs.parse_srt(path.read_text(encoding="utf-8", errors="replace"))
+        cues = _subs.parse_srt(_subs.read_sub(path))
         return {"name": name, "cues": [{"start": c.start, "end": c.end, "text": c.text}
                                        for c in cues]}
 

@@ -140,6 +140,8 @@ def _load_sub_file(spec: str, dest_dir: str) -> tuple[str, Path] | None:
             return None
         shutil.copy2(p, raw)
     srt = Path(dest_dir) / f"ext.{lang}.srt"
+    from .subs import decode_sub  # Windows-1256/UTF-16 -> UTF-8 before ffmpeg/our parser
+    raw.write_text(decode_sub(raw.read_bytes()), encoding="utf-8")
     head = raw.read_bytes()[:512].lstrip()
     if b"-->" in head and b"WEBVTT" not in head:
         raw.replace(srt)  # already SRT-like

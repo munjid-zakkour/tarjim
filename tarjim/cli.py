@@ -885,7 +885,7 @@ def preview(
         primary = tracks.get(pairs[0][0]) if pairs else None
         primary = primary or tracks.get(opts.get("burn_lang") or "ar") or next(iter(tracks.values()), None)
         secondary = tracks.get(pairs[0][1]) if pairs else None
-        cues = subs_mod.parse_srt(primary.read_text(encoding="utf-8", errors="replace")) if primary else []
+        cues = subs_mod.parse_srt(subs_mod.read_sub(primary)) if primary else []
         cue = max(cues, key=lambda c: len(c.text)) if cues else None
         media = ytdlp_media_url(url, int(opts.get("max_height") or 720), opts.get("cookies")) if cue else None
         if cue and media and burn_mod.render_frame(media, (cue.start + cue.end) / 2000, png, primary,
