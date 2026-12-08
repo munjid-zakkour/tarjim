@@ -114,3 +114,12 @@ def _run():
 
 if __name__ == "__main__":
     raise SystemExit(_run())
+
+
+def test_auto_subs_default_on_unless_all_languages():
+    """vidsub fetched auto captions by default; never with 'all' (~100 YouTube translations)."""
+    assert "--write-auto-subs" in _argv({"burn": True})                      # ar.*,en.*
+    assert "--write-auto-subs" in _argv({"subtitles": True, "sub_langs": "ar"})
+    assert "--write-auto-subs" not in _argv({"subtitles": True})             # all
+    assert "--write-auto-subs" not in _argv({"burn": True, "auto_subs": False})
+    assert "--write-auto-subs" in _argv({"subtitles": True, "auto_subs": True})

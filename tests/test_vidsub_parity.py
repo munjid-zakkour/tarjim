@@ -198,3 +198,9 @@ def test_config_lists_and_validates(tmp_path, monkeypatch):
     assert runner.invoke(cli.app, ["config", "default_preset", "nope"]).exit_code == 2
     assert runner.invoke(cli.app, ["config", "default_preset", "share"]).exit_code == 0
     assert st.get_setting("default_preset") == "share"
+
+
+def test_no_auto_subs_flag_is_kept():
+    assert _opts(["--no-auto-subs"])["auto_subs"] is False
+    assert _opts(["--auto-subs"])["auto_subs"] is True
+    assert "auto_subs" not in _opts([])                       # unset: the engine's default

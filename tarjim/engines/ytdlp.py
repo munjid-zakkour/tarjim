@@ -77,8 +77,12 @@ class YtDlpEngine:
         srt = burn or opts.get("ensure_arabic") or opts.get("gen_langs") or opts.get("_self_mux")
         if opts.get("subtitles") or opts.get("embed_subs") or opts.get("sub_langs") or srt:
             default_langs = "ar.*,en.*" if srt else "all"
-            flags += ["--sub-langs", str(opts.get("sub_langs") or default_langs)]
-            if opts.get("auto_subs"):
+            langs = str(opts.get("sub_langs") or default_langs)
+            flags += ["--sub-langs", langs]
+            # Auto captions are on by default (vidsub did it; better than nothing or Whisper),
+            # but never with "all": YouTube auto-translates into ~100 languages.
+            auto = opts.get("auto_subs")
+            if auto or (auto is None and langs != "all"):
                 flags.append("--write-auto-subs")
             if srt:
                 flags += ["--write-subs", "--convert-subs", "srt"]

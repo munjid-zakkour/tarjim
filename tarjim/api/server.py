@@ -61,8 +61,7 @@ def _place_tracks(tracks: list, opts: dict) -> None:
         return
     langs = [str(t["lang"]) for t in ok]
     opts.update(subtitles=True, sub_langs=",".join(langs))
-    if any(t.get("auto") for t in ok):
-        opts["auto_subs"] = True
+    opts["auto_subs"] = any(t.get("auto") for t in ok)   # exactly the tracks picked
     soft = [str(t["lang"]) for t in ok if t["place"] in ("soft", "both")]
     if soft:
         opts.update(embed_subs=True, soft_langs=soft)
