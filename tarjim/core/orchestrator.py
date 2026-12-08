@@ -448,8 +448,8 @@ class Orchestrator:
                 return str(out_path), added, ""
             if self._cancel is not None and self._cancel.is_set():
                 return None, added, ""
-            # shortcut: ffmpeg's own message isn't captured; add it if this proves too vague
-            return None, added, "burning failed (ffmpeg error); the download is kept"
+            why = burn_mod.last_ffmpeg_error() or "ffmpeg error"
+            return None, added, f"burning failed ({why[:300]}); the download is kept"
         finally:
             shutil.rmtree(scratch, ignore_errors=True)
 

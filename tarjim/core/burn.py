@@ -17,6 +17,7 @@ import os
 import re
 import subprocess
 import sys
+import tempfile
 import threading
 from pathlib import Path
 
@@ -144,34 +145,56 @@ def run_until(cmd: list[str], cancel=None, capture: bool = False, **kw):
                     raise Canceled("canceled") from None
 
 
+_TLS = threading.local()
+
+
+def last_ffmpeg_error() -> str:
+    """ffmpeg's last error line from this thread's latest failed run ('' if none)."""
+    return getattr(_TLS, "err", "")
+
+
 def _ffmpeg(*args: str, on_progress=None, duration: float | None = None, cancel=None) -> int:
     """Run ffmpeg quietly. With ``on_progress`` and the input ``duration`` it reports
     ``on_progress(percent, speed, eta)`` about twice a second (ffmpeg ``-progress``);
-    setting the ``cancel`` event stops it within ~0.5 s (returns -1)."""
+    setting the ``cancel`` event stops it within ~0.5 s (returns -1). On failure its
+    error line is kept for :func:`last_ffmpeg_error`."""
+    _TLS.err = ""
     report = bool(on_progress and duration)
     # -progress also gives the loop a tick to notice ``cancel``
     pre = ["-progress", "pipe:1", "-nostats"] if report or cancel is not None else []
     cmd, kw = niced(["ffmpeg", "-nostdin", "-y", "-hide_banner", "-loglevel", "error", *pre, *args])
     try:
-        if not pre:
-            return subprocess.run(cmd, **kw).returncode
-        with subprocess.Popen(cmd, stdout=subprocess.PIPE, text=True, **kw) as p:
-            done, speed = 0.0, ""
-            for line in p.stdout:
-                if cancel is not None and cancel.is_set():
-                    p.terminate()
-                    p.wait()
-                    return -1
-                key, _, val = line.strip().partition("=")
-                if key == "out_time_us" and val.lstrip("-").isdigit():
-                    done = max(int(val) / 1e6, 0.0)
-                elif key == "speed":
-                    speed = val if val.endswith("x") else ""
-                elif key == "progress" and report:
-                    on_progress(*_progress_values(done, duration, speed))
-            return p.wait()
+        # a file, not a pipe: an unread stderr pipe can fill up and stall ffmpeg
+        with tempfile.TemporaryFile() as err:
+            code = _run_ffmpeg(cmd, kw, err, pre, report, on_progress, duration, cancel)
+            if code not in (0, -1):
+                err.seek(0)
+                lines = err.read()[-4000:].decode("utf-8", "replace").strip().splitlines()
+                _TLS.err = lines[-1].strip() if lines else ""
+            return code
     except OSError:
-        return 127  # ffmpeg not installed -> treat as a failed run
+        _TLS.err = "ffmpeg is not installed"
+        return 127  # -> treat as a failed run
+
+
+def _run_ffmpeg(cmd, kw, err, pre, report, on_progress, duration, cancel) -> int:
+    if not pre:
+        return subprocess.run(cmd, stderr=err, **kw).returncode
+    with subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=err, text=True, **kw) as p:
+        done, speed = 0.0, ""
+        for line in p.stdout:
+            if cancel is not None and cancel.is_set():
+                p.terminate()
+                p.wait()
+                return -1
+            key, _, val = line.strip().partition("=")
+            if key == "out_time_us" and val.lstrip("-").isdigit():
+                done = max(int(val) / 1e6, 0.0)
+            elif key == "speed":
+                speed = val if val.endswith("x") else ""
+            elif key == "progress" and report:
+                on_progress(*_progress_values(done, duration, speed))
+        return p.wait()
 
 
 def _progress_values(done: float, total: float, speed: str) -> tuple[float, str, str]:
