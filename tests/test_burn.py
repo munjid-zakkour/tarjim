@@ -189,6 +189,13 @@ def test_orchestrator_burn_failure_is_reported(tmp_path, monkeypatch):
         job = orch.run(orch.add("https://x.com/v"), {"burn": True})
         assert job.state == JobState.COMPLETED and job.error == "no subtitles to burn"
 
+        # why there were none: yt-dlp's subtitle fetch failed (kept as a warning, not fatal)
+        Eng.download = lambda self, *a, **kw: EngineResult(
+            ok=True, files=[video], error="Unable to download video subtitles for 'ar': HTTP Error 429")
+        job = orch.run(orch.add("https://x.com/v"), {"burn": True})
+        assert job.state == JobState.COMPLETED
+        assert job.error == "no subtitles to burn; Unable to download video subtitles for 'ar': HTTP Error 429"
+
 # ---- presets, max-height, doctor helpers -------------------------------------
 
 def test_builtin_presets_and_store_override():

@@ -51,6 +51,18 @@ def test_ytdlp_download_happy(tmp_path, monkeypatch):
     assert 50.0 in pct
 
 
+def test_ytdlp_subtitle_failure_is_a_warning(tmp_path, monkeypatch):
+    out = tmp_path / "out"
+    monkeypatch.setenv("FAKE_OUT", str(out))
+    binary = _fake(tmp_path, "yt-dlp",
+                   'f="$FAKE_OUT/video.mp4"; : > "$f"\n'
+                   'printf "WARNING: Unable to download video subtitles for \'ar-en\': HTTP Error 429\\n"\n'
+                   'printf "[download] Destination: %s\\n" "$f"\n')
+    res = YtDlpEngine(binary=binary).download("https://x.com/v", str(out), {"burn": True})
+    assert res.ok and res.files == [str(out / "video.mp4")]
+    assert "HTTP Error 429" in res.error and res.error.startswith("Unable to")
+
+
 def test_torrent_download_happy(tmp_path, monkeypatch):
     out = tmp_path / "out"
     monkeypatch.setenv("FAKE_OUT", str(out))

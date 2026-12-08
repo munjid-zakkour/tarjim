@@ -84,6 +84,10 @@ class YtDlpEngine:
             auto = opts.get("auto_subs")
             if auto or (auto is None and langs != "all"):
                 flags.append("--write-auto-subs")
+            # A failed subtitle fetch (YouTube 429s auto-translated tracks) aborts the whole
+            # video unless ignoreerrors is True; -i makes it a warning. Real download or
+            # post-processing errors still exit non-zero.
+            flags.append("--ignore-errors")
             if srt:
                 flags += ["--write-subs", "--convert-subs", "srt"]
                 if opts.get("embed_subs") and not burn and not opts.get("_self_mux"):
@@ -186,6 +190,7 @@ class YtDlpEngine:
 
         files: list[str] = []
         tail: list[str] = []
+        sub_warn: list[str] = []
         try:
             proc = subprocess.Popen(argv, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                     text=True, bufsize=1)
@@ -208,6 +213,8 @@ class YtDlpEngine:
             if m and on_progress:
                 on_progress(ProgressEvent(percent=float(m.group(1)), speed=m.group(2) or "",
                                           eta=m.group(3) or "", stage="downloading", raw=line))
+            if "Unable to download video subtitles" in line:
+                sub_warn.append("Unable to" + line.split("Unable to", 1)[1])
             for rx in (_DEST, _MERGE, _ALREADY):
                 mm = rx.search(line)
                 if mm:
@@ -215,6 +222,7 @@ class YtDlpEngine:
         code = proc.wait()
         files = list(dict.fromkeys(f for f in files if Path(f).exists()))
         if code == 0:
-            return EngineResult(ok=True, files=files, cmd_redacted=cmd_redacted)
+            return EngineResult(ok=True, files=files, error="; ".join(sub_warn)[:500],
+                                cmd_redacted=cmd_redacted)
         return EngineResult(ok=False, files=files, error="\n".join(tail[-5:]) or f"exit {code}",
                             cmd_redacted=cmd_redacted)

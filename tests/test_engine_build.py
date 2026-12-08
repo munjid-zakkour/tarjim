@@ -123,3 +123,9 @@ def test_auto_subs_default_on_unless_all_languages():
     assert "--write-auto-subs" not in _argv({"subtitles": True})             # all
     assert "--write-auto-subs" not in _argv({"burn": True, "auto_subs": False})
     assert "--write-auto-subs" in _argv({"subtitles": True, "auto_subs": True})
+
+
+def test_subtitle_fetch_failure_is_not_fatal():
+    """yt-dlp aborts the video on a failed subtitle fetch unless -i (ignoreerrors=True)."""
+    assert "--ignore-errors" in _argv({"burn": True})
+    assert "--ignore-errors" not in _argv({})

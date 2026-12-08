@@ -250,6 +250,8 @@ class Orchestrator:
             if main := _find_video(job.files):   # downloaded/external tracks, for callers
                 job.files += [str(p) for p in sorted(main.parent.glob(
                     glob.escape(main.stem) + ".*.srt")) if str(p) not in job.files]
+            if res.error and res.error not in job.error:   # e.g. a subtitle fetch that failed
+                job.error = "; ".join(filter(None, [job.error, res.error]))
             _western_sidecars(job.files)   # incl. generated tracks
             if opts.get("file_langs") is not None:
                 job.files = _drop_sidecars(job.files, opts["file_langs"])
