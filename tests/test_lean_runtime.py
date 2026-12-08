@@ -34,6 +34,7 @@ def test_burns_run_one_at_a_time(monkeypatch, tmp_path):
     assert peak[0] == 1
 
 
+@pytest.mark.skipif(os.name == "nt", reason="a POSIX shell script stands in for ffmpeg")
 def test_burn_reports_percent_speed_and_eta(monkeypatch, tmp_path):
     """ffmpeg -progress lines -> (percent, speed, eta); a busy encoder says it is waiting."""
     script = tmp_path / "ffmpeg"
