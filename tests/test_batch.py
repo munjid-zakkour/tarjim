@@ -79,3 +79,30 @@ def test_shared_name_is_numbered_per_item(tmp_path):
     assert number_shared_names([{"name": "a"}, {"name": "b"}, {}]) == [{"name": "a"}, {"name": "b"}, {}]
     got = number_shared_names([{"name": "x", "name_prefix": "07 - "}, {"name": "x"}], start=5)
     assert [o["name_prefix"] for o in got] == ["07 - ", "06 - "]       # an explicit prefix stays
+
+
+def test_shared_list_and_manifest_parsers():
+    """One reader for URL lists and course manifests, used by the CLI and the web page."""
+    from tarjim.core.batch import course_lectures, lecture_subs, lecture_url, read_url_list
+
+    assert read_url_list("# list\n https://a/1 \n\n#x\nhttps://a/2\n") == ["https://a/1", "https://a/2"]
+    assert course_lectures(["https://v/1", 7, {"url": "https://v/2"}]) == [
+        {"video": "https://v/1"}, {"url": "https://v/2"}]                 # bad entry dropped
+    assert course_lectures({"items": ["https://v/1"]}) == [{"video": "https://v/1"}]
+    assert course_lectures({"lectures": "nope"}) == [] and course_lectures(3) == []
+    assert lecture_url({"url": "https://v/2"}) == "https://v/2" and lecture_url({}) == ""
+    assert lecture_subs({"subtitles": {"ar": "https://s/ar.vtt"}}) == ["ar=https://s/ar.vtt"]
+    assert lecture_subs({"subs": ["en=/tmp/en.srt"]}) == ["en=/tmp/en.srt"]
+    assert lecture_subs({"subs": "x"}) == []
+
+
+def test_web_course_list_form_still_rejects_local_paths():
+    import json
+
+    import pytest
+    pytest.importorskip("fastapi")
+    from tarjim.api.server import _expand
+
+    manifest = [{"video": "https://c/1", "subs": ["ar=https://c/1.ar.vtt", "en=/etc/passwd", "x"]}]
+    assert _expand("course", {"text": json.dumps(manifest)}) == [
+        ("https://c/1", {"sub_file": ["ar=https://c/1.ar.vtt"], "burn": True})]

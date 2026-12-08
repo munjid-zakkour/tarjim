@@ -8,7 +8,6 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from typer.testing import CliRunner  # noqa: E402
 
-import tarjim.core.batch as batch_mod  # noqa: E402
 import tarjim.core.subscriptions as subs_mod  # noqa: E402
 from tarjim import cli  # noqa: E402
 from tarjim.engines.ytdlp import YtDlpEngine  # noqa: E402
@@ -53,7 +52,7 @@ def test_playlist_reverse_then_limit_and_burn(monkeypatch):
         captured["urls"], captured["opts"] = list(urls), opts
         return [{"state": "completed"} for _ in urls]
 
-    monkeypatch.setattr(batch_mod, "download_many", fake_dl)
+    monkeypatch.setattr(cli, "download_many", fake_dl)
     res = runner.invoke(cli.app, ["playlist", "https://e.com/pl",
                                   "--limit", "2", "--reverse", "--burn", "--json"])
     assert res.exit_code == 0
