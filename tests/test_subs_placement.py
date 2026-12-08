@@ -81,3 +81,16 @@ def test_cli_soft_and_srt_langs():
     assert o["embed_subs"] is True and o["soft_langs"] == "ar,en" and o["file_langs"] == []
     p = cmd.make_context("get", ["https://e.com/v", "--srt-langs", "ar"]).params
     assert cli._build_opts(p, S())["file_langs"] == ["ar"]
+
+
+def test_windows_1256_and_utf16_subtitles_are_read_and_converted(tmp_path):
+    """Arabic SRTs from older Windows tools are Windows-1256 (or UTF-16): they used to
+    turn into U+FFFD boxes. They are read correctly and rewritten as UTF-8."""
+    from tarjim.core import subs
+    text = "1\r\n00:00:01,000 --> 00:00:02,000\r\nمرحبا بالعالم، café\r\n"
+    for enc in ("cp1256", "utf-16", "utf-8-sig"):
+        p = tmp_path / f"x.{enc}.srt"
+        p.write_bytes(text.encode(enc))
+        assert subs.parse_srt(subs.read_sub(p))[0].text == "مرحبا بالعالم، café"
+        subs.western_digits_file(p)
+        assert p.read_bytes().decode("utf-8") == text

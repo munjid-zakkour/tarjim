@@ -5,6 +5,7 @@ add a format sniffer if other inputs are ever needed.
 """
 from __future__ import annotations
 
+import codecs
 import re
 from dataclasses import dataclass
 from pathlib import Path
@@ -66,8 +67,8 @@ def format_srt(cues: list[Cue]) -> str:
 
 
 def merge_files(primary_path, secondary_path, out_path) -> str:
-    p = parse_srt(Path(primary_path).read_text(encoding="utf-8", errors="replace"))
-    s = parse_srt(Path(secondary_path).read_text(encoding="utf-8", errors="replace"))
+    p = parse_srt(read_sub(primary_path))
+    s = parse_srt(read_sub(secondary_path))
     if not p:
         raise ValueError(f"no subtitle cues parsed from {primary_path}")
     Path(out_path).write_text(format_srt(merge_cues(p, s)), encoding="utf-8")
@@ -100,7 +101,7 @@ def shift_cues(cues: list[Cue], offset_ms: int) -> list[Cue]:
 
 def clean_file(path) -> int:
     """Tidy an SRT in place. Returns the number of cues removed."""
-    cues = parse_srt(Path(path).read_text(encoding="utf-8", errors="replace"))
+    cues = parse_srt(read_sub(path))
     cleaned = clean_cues(cues)
     Path(path).write_text(format_srt(cleaned), encoding="utf-8")
     return len(cues) - len(cleaned)
@@ -108,7 +109,7 @@ def clean_file(path) -> int:
 
 def shift_file(path, offset_sec: float) -> bool:
     """Shift an SRT in place by offset seconds (may be negative)."""
-    cues = parse_srt(Path(path).read_text(encoding="utf-8", errors="replace"))
+    cues = parse_srt(read_sub(path))
     shifted = shift_cues(cues, int(round(offset_sec * 1000)))
     Path(path).write_text(format_srt(shifted), encoding="utf-8")
     return bool(shifted)
@@ -120,21 +121,41 @@ _ALEF = str.maketrans("أإآ", "ااا")
 _HARAKAT = re.compile("[ً-ْٰـ]")  # tashkeel + superscript-alef + tatweel
 
 
+def decode_sub(data: bytes) -> str:
+    """Subtitle bytes -> text: UTF-8 (with or without BOM), UTF-16 with a BOM, else
+    Windows-1256 (Arabic SRTs from older Windows tools; it also keeps é/à/ç/ü where
+    Windows-1252 has them, so most Latin files read fine too)."""
+    if data.startswith(codecs.BOM_UTF8):
+        return data[3:].decode("utf-8", "replace")
+    if data.startswith((codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE)):
+        return data.decode("utf-16", "replace")
+    try:
+        return data.decode("utf-8")
+    except UnicodeDecodeError:
+        return data.decode("cp1256", "replace")
+
+
+def read_sub(path) -> str:
+    return decode_sub(Path(path).read_bytes())
+
+
 def to_western_digits(text: str) -> str:
     """Arabic-Indic ٠-٩ / Persian ۰-۹ → 0-9."""
     return text.translate(_WESTERN)
 
 
 def western_digits_file(path) -> bool:
-    """Rewrite a subtitle file with Western digits, in place. True if it changed."""
+    """Rewrite a subtitle file with Western digits, in place, as UTF-8 (a Windows-1256 or
+    UTF-16 file is converted: ffmpeg and players expect UTF-8). True if digits changed."""
     p = Path(path)
     try:
-        text = p.read_text(encoding="utf-8", errors="replace")
+        raw = p.read_bytes()
     except OSError:
         return False
+    text = decode_sub(raw)
     fixed = to_western_digits(text)
-    if fixed != text:
-        p.write_text(fixed, encoding="utf-8")
+    if fixed.encode("utf-8") != raw:
+        p.write_bytes(fixed.encode("utf-8"))   # bytes: text mode would turn \r\n into \r\r\n on Windows
     return fixed != text
 
 
@@ -168,7 +189,7 @@ def normalize_arabic(text: str) -> str:
 
 def transform_file(path, *, normalize: bool = False) -> bool:
     """Normalize Arabic text in an SRT, in place (digits always come out Western)."""
-    cues = parse_srt(Path(path).read_text(encoding="utf-8", errors="replace"))
+    cues = parse_srt(read_sub(path))
     if not cues:
         return False
     out: list[Cue] = []
@@ -186,7 +207,7 @@ def translate_file(src_path, out_path, from_lang: str, to_lang: str,
     ANTHROPIC_API_KEY is set, else offline Argos (see core.translate).
     Machine quality — review before publishing. False (nothing written) on failure."""
     from .translate import translate_texts
-    cues = parse_srt(Path(src_path).read_text(encoding="utf-8", errors="replace"))
+    cues = parse_srt(read_sub(src_path))
     if not cues:
         return False
     texts, used = translate_texts([c.text for c in cues], from_lang, to_lang, prefer=engine,
