@@ -53,6 +53,33 @@ def test_index_has_csp_and_token():
     assert r.headers.get("x-frame-options") == "DENY"
 
 
+
+def test_lan_mode_needs_the_password():
+    """--allow-lan --password: a LAN Host works, but the page (which carries the token)
+    needs a sign-in; the API still needs the token; other origins stay out."""
+    tmp = tempfile.NamedTemporaryFile(suffix=".db", delete=False)
+    tmp.close()
+    app = create_app(out_dir=tempfile.gettempdir(), token=TOKEN, db_path=tmp.name,
+                     password="s3cret")
+    c = TestClient(app, base_url="http://192.168.1.20:8765")
+    r = c.get("/")
+    assert r.status_code == 401 and TOKEN not in r.text and "form-action 'self'" in \
+        r.headers["content-security-policy"]
+    r = c.post("/login", data={"password": "wrong"}, follow_redirects=False)
+    assert r.status_code == 401 and "tarjim_auth" not in r.headers.get("set-cookie", "")
+    r = c.post("/login", data={"password": "s3cret"}, follow_redirects=False)
+    assert r.status_code == 303 and "HttpOnly" in r.headers["set-cookie"]
+    r = c.get("/")                                     # the cookie signs the page in
+    assert r.status_code == 200 and TOKEN in r.text
+    assert c.get("/api/jobs").status_code == 401       # the API still wants the token
+    assert c.get("/api/jobs", headers={"X-Tarjim-Token": TOKEN}).status_code == 200
+    r = c.get("/api/jobs", headers={"X-Tarjim-Token": TOKEN, "Origin": "http://evil.example"})
+    assert r.status_code == 403
+
+
+def test_local_mode_has_no_login():
+    assert _client().post("/login", data={"password": "x"}).status_code == 404
+
 def test_create_job_rejects_unsafe_url():
     c = _client()
     r = c.post("/api/jobs", headers={"X-Tarjim-Token": TOKEN}, json={"url": "-evil--exec"})

@@ -18,7 +18,13 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 from fastapi import FastAPI, HTTPException, Request, Response
-from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse, StreamingResponse
+from fastapi.responses import (
+    HTMLResponse,
+    JSONResponse,
+    PlainTextResponse,
+    RedirectResponse,
+    StreamingResponse,
+)
 
 from ..core import subs as _subs
 from ..core.burn import ass_colour
@@ -257,8 +263,19 @@ def _events_payload(db_path, annotate=None) -> str:
     return "data: " + json.dumps({"jobs": jobs}, ensure_ascii=False) + "\n\n"
 
 
+_LOGIN_PAGE = """<!doctype html><html lang="ar" dir="rtl"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>Tarjim</title>
+<body style="font-family:system-ui;max-width:22rem;margin:4rem auto;padding:0 1rem">
+<h1>ترجِم · Tarjim</h1><form method="post" action="/login">
+<label>كلمة المرور · Password<br><input type="password" name="password" autofocus
+style="width:100%;padding:.5rem;margin:.5rem 0"></label>
+<button style="padding:.5rem 1rem">دخول · Sign in</button>{err}</form></body></html>"""
+
+
 def create_app(out_dir: str = ".", token: str | None = None,
-               db_path=None, port: int = 8770) -> FastAPI:
+               db_path=None, port: int = 8770, password: str | None = None) -> FastAPI:
+    """``password`` is the LAN mode (``tarjim web --allow-lan --password``): any Host is
+    accepted, and the page needs a sign-in (a cookie) unless the URL has the token."""
     token = token or secrets.token_urlsafe(24)
     db_path = db_path if db_path is not None else default_db_path()
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
@@ -283,6 +300,11 @@ def create_app(out_dir: str = ".", token: str | None = None,
                 return 3
 
     def check_host_origin(request: Request) -> None:
+        if password:   # LAN: the password/token gate replaces the loopback-Host check
+            origin = request.headers.get("origin")
+            if origin and urlsplit(origin).netloc != request.headers.get("host"):
+                raise HTTPException(403, "cross-origin rejected")
+            return
         if not _is_local(request.headers.get("host", "")):
             raise HTTPException(403, "non-local Host rejected")
         origin = request.headers.get("origin")
@@ -298,15 +320,38 @@ def create_app(out_dir: str = ".", token: str | None = None,
     @app.middleware("http")
     async def _headers(request: Request, call_next):
         resp = await call_next(request)
-        resp.headers["Content-Security-Policy"] = _CSP
+        resp.headers.setdefault("Content-Security-Policy", _CSP)   # the login page sets its own
         resp.headers["X-Content-Type-Options"] = "nosniff"
         resp.headers["Referrer-Policy"] = "no-referrer"
         resp.headers["X-Frame-Options"] = "DENY"
         return resp
 
+    def _login(err: str = "", status: int = 401) -> HTMLResponse:
+        return HTMLResponse(_LOGIN_PAGE.format(err=err), status_code=status, headers={
+            "Content-Security-Policy": _CSP.replace("form-action 'none'", "form-action 'self'")})
+
+    @app.post("/login")
+    async def login(request: Request):
+        check_host_origin(request)
+        if not password:
+            raise HTTPException(404)
+        from urllib.parse import parse_qs
+        body = (await request.body())[:4096].decode("utf-8", "replace")
+        given = (parse_qs(body).get("password") or [""])[0]
+        if not secrets.compare_digest(given.encode(), password.encode()):
+            await asyncio.sleep(1)    # slows password guessing on the LAN
+            return _login('<p style="color:#c00">كلمة مرور خاطئة · Wrong password</p>')
+        resp = RedirectResponse("/", status_code=303)
+        resp.set_cookie("tarjim_auth", token, httponly=True, samesite="strict")
+        return resp
+
     @app.get("/", response_class=HTMLResponse)
     def index(request: Request):
         check_host_origin(request)
+        if password and not any(secrets.compare_digest(t.encode(), token.encode()) for t in (
+                request.cookies.get("tarjim_auth") or "",
+                request.query_params.get("token") or "")):
+            return _login()
         with Store(db_path) as st:
             ensure_ar = (st.get_setting("ensure_arabic") or "") in _TRUE
         return HTMLResponse(render_index(token, ensure_arabic=ensure_ar))
