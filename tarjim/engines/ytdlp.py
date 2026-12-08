@@ -24,15 +24,6 @@ _DEST = re.compile(r"\[download\] Destination:\s+(.+)")
 _MERGE = re.compile(r'\[Merger\] Merging formats into\s+"(.+)"')
 _ALREADY = re.compile(r"\[download\]\s+(.+) has already been downloaded")
 
-# Hardware H.264 encoders by acceleration backend.
-_HWENC = {
-    "videotoolbox": "h264_videotoolbox",
-    "nvenc": "h264_nvenc",
-    "qsv": "h264_qsv",
-    "vaapi": "h264_vaapi",
-    "amf": "h264_amf",
-}
-
 
 class YtDlpEngine:
     name = "yt-dlp"
@@ -132,11 +123,11 @@ class YtDlpEngine:
         conv: list[str] = []
         hw = str(opts.get("hwaccel") or "").lower()
         if hw and (opts.get("recode_video") or opts.get("loudnorm")):
+            from ..core.burn import HWENC, detect_hwaccel  # lazy: core imports the engines
             if hw == "auto":
-                from ..core.burn import detect_hwaccel
                 hw = detect_hwaccel()
             if hw and hw != "cpu":
-                conv += ["-c:v", _HWENC.get(hw, hw)]
+                conv += ["-c:v", HWENC.get(hw, hw)]
         if opts.get("loudnorm"):
             conv += ["-af", "loudnorm"]
         if conv:

@@ -18,6 +18,8 @@ import os
 import re
 import textwrap
 
+from .subs import arabic_punctuation, to_western_digits
+
 log = logging.getLogger("tarjim.translate")
 
 MODEL = os.environ.get("TARJIM_CLAUDE_MODEL", "claude-opus-5-5")
@@ -195,7 +197,6 @@ def _argos(texts: list[str], src: str, tgt: str, todo: list[int],
 
 # ------------------------------------------------------------- public API ----
 def _finish(text: str, tgt: str) -> str:
-    from .subs import arabic_punctuation, to_western_digits
     text = to_western_digits(" ".join(text.split()))
     if tgt == "ar":
         text = arabic_punctuation(text)

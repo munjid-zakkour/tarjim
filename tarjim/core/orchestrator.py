@@ -6,12 +6,15 @@ import glob
 import os
 import re
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from ..engines import GalleryDlEngine, HttpEngine, TorrentEngine, YtDlpEngine
 from ..engines.base import EngineResult, ProgressEvent
 from ..security import OutsideRoot, guard_url, resolve_within_root
-from ..store import Store
 from .job import Job, JobState, owner_alive
+
+if TYPE_CHECKING:   # store imports core.job, so a runtime import here would be circular
+    from ..store import Store
 
 _DIRECT_EXT = {".mp4", ".mkv", ".webm", ".m4a", ".mp3", ".opus", ".flac", ".wav", ".bin", ".ts"}
 _VIDEO_EXT = {".mp4", ".mkv", ".webm", ".mov", ".ts"}
@@ -21,13 +24,13 @@ def _is_torrent(url: str) -> bool:
     return url.startswith("magnet:") or url.split("?", 1)[0].lower().endswith(".torrent")
 
 
-def _sub_lang_of(path: Path) -> str:
+def sub_lang_of(path: Path) -> str:
     """Language code from a yt-dlp subtitle filename ('name [id].ar.srt' -> 'ar')."""
     m = re.search(r"\.([a-zA-Z]{2,3})(?:-[A-Za-z0-9]+)?\.srt$", path.name)
     return m.group(1).lower() if m else "und"
 
 
-def _find_video(files: list[str]) -> Path | None:
+def find_video(files: list[str]) -> Path | None:
     return next((Path(f) for f in files if Path(f).suffix.lower() in _VIDEO_EXT
                  and Path(f).exists()), None)
 
@@ -38,19 +41,19 @@ def _sidecars(video: Path) -> dict[str, Path]:
     for s in sorted(video.parent.glob(glob.escape(video.stem) + ".*.srt")):
         if "+" in s.name[len(video.stem):]:  # a merged bilingual track we made (--dual)
             continue
-        by_lang.setdefault(_sub_lang_of(s), s)
+        by_lang.setdefault(sub_lang_of(s), s)
     return by_lang
 
 
 _MAX_SUB_BYTES = 20 * 1024 * 1024
 
-_TRUE = {"on", "1", "true", "yes"}
+TRUTHY = {"on", "1", "true", "yes"}
 
 
 def _western_sidecars(files: list[str]) -> None:
     """Subtitles always use Western digits 0-9 (any ٠-٩ is converted in place)."""
     from .subs import western_digits_file
-    video = _find_video(files)
+    video = find_video(files)
     for s in ([*_sidecars(video).values()] if video else []) + [f for f in files if f.endswith(".srt")]:
         western_digits_file(s)
 
@@ -81,12 +84,12 @@ def _drop_sidecars(files: list[str], keep) -> list[str]:
     """Per-track placement: delete the .srt sidecars of languages that should NOT stay
     as separate files (they were muxed/burned already). Returns the remaining files."""
     keep = _langs(keep)
-    video = _find_video(files)
+    video = find_video(files)
     gone = set()
     if video:
         for p in video.parent.glob(glob.escape(video.stem) + ".*.srt"):
             lang = p.name[len(video.stem):].rsplit(".srt", 1)[0].lstrip(".")
-            if lang.lower() not in keep and _sub_lang_of(p) not in keep:
+            if lang.lower() not in keep and sub_lang_of(p) not in keep:
                 p.unlink(missing_ok=True)
                 gone.add(str(p))
     return [f for f in files if f not in gone]
@@ -106,7 +109,7 @@ def parse_pairs(spec) -> list[tuple[str, str]]:
     return out
 
 
-def _load_sub_file(spec: str, dest_dir: str) -> tuple[str, Path] | None:
+def load_sub_file(spec: str, dest_dir: str) -> tuple[str, Path] | None:
     """Fetch/convert an external subtitle given as ``[LANG=]PATH_OR_URL``.
 
     Local files and http(s) URLs are supported; vtt/ass/ssa are converted to
@@ -115,7 +118,7 @@ def _load_sub_file(spec: str, dest_dir: str) -> tuple[str, Path] | None:
     """
     import shutil
 
-    from .burn import _ffmpeg
+    from .burn import call_ffmpeg
 
     lang, src = "ar", spec
     m = re.match(r"^([A-Za-z]{2,3})=(.+)$", spec)
@@ -145,7 +148,7 @@ def _load_sub_file(spec: str, dest_dir: str) -> tuple[str, Path] | None:
     head = raw.read_bytes()[:512].lstrip()
     if b"-->" in head and b"WEBVTT" not in head:
         raw.replace(srt)  # already SRT-like
-    elif _ffmpeg("-i", str(raw), str(srt)) != 0 or not srt.exists():
+    elif call_ffmpeg("-i", str(raw), str(srt)) != 0 or not srt.exists():
         return None
     return lang, srt
 
@@ -185,7 +188,7 @@ class Orchestrator:
 
     def run(self, job: Job, opts: dict, on_progress=None, cancel=None) -> Job:
         if "ensure_arabic" not in opts:  # explicit per-run choice wins over `tarjim config`
-            opts = {**opts, "ensure_arabic": (self.store.get_setting("ensure_arabic") or "") in _TRUE}
+            opts = {**opts, "ensure_arabic": (self.store.get_setting("ensure_arabic") or "") in TRUTHY}
         # kept for resume/retry; secrets (proxy credentials, tokens) are never stored
         job.opts = {k: v for k, v in opts.items()
                     if not k.startswith("_") and k not in ("proxy", "po_token", "ensure_arabic")}
@@ -247,7 +250,7 @@ class Orchestrator:
                         job.error = failed
                 except Exception as e:  # noqa: BLE001 (best-effort post-processing)
                     job.error = f"subtitles failed: {e}"
-            if main := _find_video(job.files):   # downloaded/external tracks, for callers
+            if main := find_video(job.files):   # downloaded/external tracks, for callers
                 job.files += [str(p) for p in sorted(main.parent.glob(
                     glob.escape(main.stem) + ".*.srt")) if str(p) not in job.files]
             if res.error and res.error not in job.error:   # e.g. a subtitle fetch that failed
@@ -284,7 +287,7 @@ class Orchestrator:
 
         wanted = {x for x in _langs(opts.get("gen_langs")) if re.fullmatch(r"[a-z]{2,3}", x)}
         targets = (["ar"] if opts.get("ensure_arabic") else []) + sorted(wanted - {"ar"})
-        video = _find_video(files)
+        video = find_video(files)
         if not video or not targets:
             return [], ""
         by_lang = _sidecars(video)
@@ -342,7 +345,7 @@ class Orchestrator:
         external: set[str] = set()
         sf = opts.get("sub_file")
         for spec in (sf if isinstance(sf, list) else [sf] if sf else []):
-            loaded = _load_sub_file(str(spec), scratch)
+            loaded = load_sub_file(str(spec), scratch)
             if loaded:   # kept beside the video like a downloaded track (the user's choice wins)
                 lang, src = loaded
                 dst = video.with_name(f"{video.stem}.{lang}.srt")
@@ -399,7 +402,7 @@ class Orchestrator:
         from . import burn as burn_mod
         from . import subs as subs_mod
 
-        video = _find_video(files)
+        video = find_video(files)
         if not video:
             return None, [], ""
         scratch = tempfile.mkdtemp(prefix="tarjim_sub_")
@@ -455,7 +458,7 @@ class Orchestrator:
         finally:
             shutil.rmtree(scratch, ignore_errors=True)
 
-    def _burn(self, files: list[str], opts: dict, on_progress=None, cancel=None) -> str | None:
+    def reburn(self, files: list[str], opts: dict, on_progress=None, cancel=None) -> str | None:
         """Burn subtitles into the downloaded video (Arabic shaping). Returns the
         burned file path (None if there is no video or it was canceled); raises RuntimeError
         when there is nothing to burn or the encode fails.

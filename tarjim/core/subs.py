@@ -1,4 +1,5 @@
-"""Merge two subtitle tracks into one bilingual .srt (primary timing wins).
+"""Subtitle text handling: SRT parse/format, decoding (BOM/UTF-16/code pages), cleaning,
+Arabic normalisation, Western digits, and merging two tracks into one bilingual .srt.
 
 Stdlib-only SRT parse/format. shortcut: SRT in/out only (no WebVTT/ASS);
 add a format sniffer if other inputs are ever needed.

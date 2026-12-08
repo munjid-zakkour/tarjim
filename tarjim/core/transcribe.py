@@ -78,7 +78,7 @@ def whisper_cpp(media, out_dir, model: str | None = None,
                 lang: str | None = None, cancel=None) -> tuple[Path, str]:
     """Transcribe with whisper.cpp (``whisper-cli -l auto|LANG``). Returns
     (srt_path, language); raises RuntimeError with a fix hint on failure."""
-    from .burn import _ffmpeg
+    from .burn import call_ffmpeg
 
     wbin = shutil.which("whisper-cli") or shutil.which("whisper-cpp")
     if not wbin:
@@ -89,7 +89,7 @@ def whisper_cpp(media, out_dir, model: str | None = None,
                            "https://huggingface.co/ggerganov/whisper.cpp)")
     wav = Path(out_dir) / "audio.wav"
     src = Path(media).expanduser().resolve()   # absolute -> never parsed as an option
-    code = _ffmpeg("-i", str(src), "-ar", "16000", "-ac", "1", "-c:a", "pcm_s16le", str(wav),
+    code = call_ffmpeg("-i", str(src), "-ar", "16000", "-ac", "1", "-c:a", "pcm_s16le", str(wav),
                    cancel=cancel)
     if cancel is not None and cancel.is_set():
         raise Canceled("canceled")

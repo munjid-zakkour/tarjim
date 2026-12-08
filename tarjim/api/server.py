@@ -3,7 +3,8 @@
 Security (audit M1):
   * bound to 127.0.0.1 by default (see the `web` CLI command);
   * every /api/* call needs the per-session token (constant-time compare);
-  * Host and Origin must be loopback — DNS-rebinding / cross-site defense;
+  * Host and Origin must be loopback — DNS-rebinding / cross-site defense; with
+    --allow-lan the password sign-in replaces the Host check and Origin must equal Host;
   * strict Content-Security-Policy (no inline scripts) + hardening headers.
 """
 from __future__ import annotations
@@ -15,7 +16,7 @@ import re
 import secrets
 import threading
 from pathlib import Path
-from urllib.parse import urlsplit
+from urllib.parse import parse_qs, urlsplit
 
 from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.responses import (
@@ -26,19 +27,20 @@ from fastapi.responses import (
     StreamingResponse,
 )
 
+from ..core import burn as burn_mod
 from ..core import subs as _subs
 from ..core.burn import ass_colour
 from ..core.job import JobState
-from ..core.orchestrator import _TRUE, Orchestrator, _find_video, _sub_lang_of
-from ..core.subscriptions import ytdlp_probe
+from ..core.orchestrator import TRUTHY, Orchestrator, find_video, sub_lang_of
+from ..core.subscriptions import ytdlp_list_entries, ytdlp_probe
 from ..security import OutsideRoot, resolve_within_root, validate_clip
-from ..store import Store, default_db_path
+from ..store import Store, app_data_dir, default_db_path
 from .page import APP_JS, FAVICON_SVG, render_index
 
 
 def _list_srts(job) -> dict[str, Path]:
     """The completed job's .srt sidecars, by filename (next to the video)."""
-    video = _find_video(job.files)
+    video = find_video(job.files)
     if video:
         return {s.name: s for s in sorted(video.parent.glob(glob.escape(video.stem) + ".*.srt"))
                 if s.exists()}
@@ -117,7 +119,6 @@ def _vidsub_opts(data: dict, opts: dict) -> None:
     elif _num(data, "crf", int, 0, 51) is not None:
         opts["hwaccel"] = "cpu"      # a typed CRF asks for x264 (macOS burns default to hardware)
     if data.get("archive"):
-        from ..store import app_data_dir
         opts["archive"] = str(app_data_dir() / "archive.txt")
 
 
@@ -185,7 +186,6 @@ def _expand(kind: str, data: dict) -> list[tuple[str, dict]]:
     web give only video URLs + http(s) subtitle URLs: no options, no output folder, no
     local paths (those stay CLI-only)."""
     if kind == "playlist":
-        from ..core.subscriptions import ytdlp_list_entries
         urls = [u for _, u in ytdlp_list_entries(str(data.get("url") or ""))]
         if data.get("reverse"):
             urls.reverse()
@@ -336,7 +336,6 @@ def create_app(out_dir: str = ".", token: str | None = None,
         check_host_origin(request)
         if not password:
             raise HTTPException(404)
-        from urllib.parse import parse_qs
         body = (await request.body())[:4096].decode("utf-8", "replace")
         given = (parse_qs(body).get("password") or [""])[0]
         if not secrets.compare_digest(given.encode(), password.encode()):
@@ -354,7 +353,7 @@ def create_app(out_dir: str = ".", token: str | None = None,
                 request.query_params.get("token") or "")):
             return _login()
         with Store(db_path) as st:
-            ensure_ar = (st.get_setting("ensure_arabic") or "") in _TRUE
+            ensure_ar = (st.get_setting("ensure_arabic") or "") in TRUTHY
         return HTMLResponse(render_index(token, ensure_arabic=ensure_ar))
 
     @app.get("/app.js")
@@ -546,7 +545,6 @@ def create_app(out_dir: str = ".", token: str | None = None,
         import base64
         import tempfile
 
-        from ..core import burn as burn_mod
         require_auth(request)
         data = await request.json()
         if not isinstance(data, dict):
@@ -568,7 +566,6 @@ def create_app(out_dir: str = ".", token: str | None = None,
 
     @app.get("/api/fonts")
     def fonts(request: Request):
-        from ..core import burn as burn_mod
         require_auth(request)
         names = ([burn_mod.BUNDLED_FONT] if burn_mod.BUNDLED_FONTS_DIR.is_dir() else [])
         return {"fonts": list(dict.fromkeys(names + burn_mod.arabic_fonts_installed()))}
@@ -637,7 +634,7 @@ def create_app(out_dir: str = ".", token: str | None = None,
             order.insert(j, order.pop(i))
         return {"ok": True}
 
-    _TERMINAL = {"completed", "failed", "canceled"}
+    _FINISHED = {JobState.COMPLETED, JobState.FAILED, JobState.CANCELED}   # cleared from the list
 
     @app.post("/api/jobs/{job_id}/retry")
     def retry_job(job_id: str, request: Request):
@@ -646,7 +643,7 @@ def create_app(out_dir: str = ".", token: str | None = None,
             old = st.get(job_id)
             if not old:
                 raise HTTPException(404, "no such job")
-            if old.state.value not in ("failed", "canceled"):
+            if old.state not in (JobState.FAILED, JobState.CANCELED):
                 raise HTTPException(409, "only a failed or canceled job can be retried")
             opts = (jobopts.get(job_id) or old.opts   # old.opts: settings kept across restarts
                     or ({"format_sel": old.format_sel} if old.format_sel else {}))
@@ -676,7 +673,7 @@ def create_app(out_dir: str = ".", token: str | None = None,
         removed = 0
         with Store(db_path) as st:
             for j in st.list():
-                if j.state.value in _TERMINAL and st.delete(j.id):
+                if j.state in _FINISHED and st.delete(j.id):
                     removed += 1
                     _forget(j.id)
         return {"ok": True, "removed": removed}
@@ -702,7 +699,7 @@ def create_app(out_dir: str = ".", token: str | None = None,
             job = st.get(job_id)
         if not job:
             raise HTTPException(404, "no such job")
-        return {"subs": [{"name": n, "lang": _sub_lang_of(p)} for n, p in _list_srts(job).items()]}
+        return {"subs": [{"name": n, "lang": sub_lang_of(p)} for n, p in _list_srts(job).items()]}
 
     @app.get("/api/jobs/{job_id}/subs/{name}")
     def read_subs(job_id: str, name: str, request: Request):
@@ -727,7 +724,7 @@ def create_app(out_dir: str = ".", token: str | None = None,
         require_auth(request)
         with Store(db_path) as st:
             job = st.get(job_id)
-        if not job or not _find_video(job.files):
+        if not job or not find_video(job.files):
             raise HTTPException(404, "no downloaded video to burn")
         data = await request.json() or {}
         opts: dict = {"burn": True}
@@ -754,7 +751,7 @@ def create_app(out_dir: str = ".", token: str | None = None,
                                         f"ETA {eta}" if eta else "") if x)
 
                     try:
-                        burned = Orchestrator(st2, out_dir)._burn(j.files, opts,
+                        burned = Orchestrator(st2, out_dir).reburn(j.files, opts,
                                                                     on_progress=_info, cancel=stop)
                     except Exception as e:  # noqa: BLE001 (a thread: show it on the job)
                         j.error = f"burn failed: {e}"

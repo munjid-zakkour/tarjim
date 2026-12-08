@@ -50,7 +50,7 @@ def test_course_takes_only_urls_never_paths_or_options():
 
 
 def test_playlist_limit_reverse(monkeypatch):
-    monkeypatch.setattr("tarjim.core.subscriptions.ytdlp_list_entries",
+    monkeypatch.setattr("tarjim.api.server.ytdlp_list_entries",
                         lambda url: [(str(i), f"https://y.com/{i}") for i in range(5)])
     got = _expand("playlist", {"url": "https://y.com/pl", "reverse": True, "limit": "2"})
     assert [u for u, _ in got] == ["https://y.com/4", "https://y.com/3"]

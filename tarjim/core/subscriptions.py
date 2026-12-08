@@ -120,7 +120,7 @@ def ytdlp_fetch_subs(url: str, dest, langs: str = "ar.*,en.*", cookies: str | No
                      auto: bool = True, binary: str = "yt-dlp") -> dict[str, Path]:
     """Download ONLY the subtitles of ``url`` (no video) as SRT into ``dest``.
     Returns {lang: path}, Arabic first."""
-    from .orchestrator import _sub_lang_of
+    from .orchestrator import sub_lang_of
     guard_url(url)
     flags = [binary, "--skip-download", "--write-subs", "--convert-subs", "srt", "--no-playlist",
              "--no-warnings", "--ignore-config", "--sub-langs", langs,
@@ -135,7 +135,7 @@ def ytdlp_fetch_subs(url: str, dest, langs: str = "ar.*,en.*", cookies: str | No
         return {}
     found: dict[str, Path] = {}
     for p in sorted(Path(dest).glob("v*.srt")):
-        found.setdefault(_sub_lang_of(p), p)
+        found.setdefault(sub_lang_of(p), p)
     return dict(sorted(found.items(), key=lambda kv: kv[0] != "ar"))
 
 

@@ -22,7 +22,6 @@ def _client(tmp_path, monkeypatch, cap=1):
     monkeypatch.setattr(server.threading, "Thread",
                         lambda target, daemon: types.SimpleNamespace(start=lambda: None))
     db = tmp_path / "t.db"
-    from tarjim.core.job import JobState  # noqa: F401  (loads core before store)
     from tarjim.store import Store
     with Store(db) as st:
         st.set_setting("max_concurrent", str(cap))

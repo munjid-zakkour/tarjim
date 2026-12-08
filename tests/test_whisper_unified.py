@@ -33,7 +33,7 @@ def test_forced_language_is_passed_and_validated(tmp_path, monkeypatch):
         Path(cmd[cmd.index("-of") + 1] + ".srt").write_text(_SRT, encoding="utf-8")
         return subprocess.CompletedProcess(cmd, 0, "", "")
     monkeypatch.setattr(tr.shutil, "which", lambda b: "/bin/whisper-cli" if b == "whisper-cli" else None)
-    monkeypatch.setattr(burn, "_ffmpeg", lambda *a, **k: 0)
+    monkeypatch.setattr(burn, "call_ffmpeg", lambda *a, **k: 0)
     monkeypatch.setattr(tr, "run_until", lambda cmd, cancel=None, **kw: fake_run(cmd))
     assert tr.whisper_cpp(tmp_path / "v.mp4", tmp_path, model=str(model), lang="ar")[1] == "ar"
     tr.whisper_cpp(tmp_path / "v.mp4", tmp_path, model=str(model), lang="-x;y")
