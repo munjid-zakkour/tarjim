@@ -24,6 +24,7 @@ _PROG = re.compile(r"\[download\]\s+([\d.]+)%(?:.*?at\s+([\d.]+\S+/s))?(?:.*?ETA
 _DEST = re.compile(r"^\[\w+\][^\n]*?Destination:\s+(.+)$")
 _MERGE = re.compile(r'^\[Merger\] Merging formats into\s+"(.+)"$')
 _ALREADY = re.compile(r"^\[download\]\s+(.+) has already been downloaded$")
+_TITLE = re.compile(r"^TARJIM-TITLE (.+)$")   # our own --print line, before each download
 
 
 class YtDlpEngine:
@@ -135,6 +136,12 @@ class YtDlpEngine:
             flags.append("--embed-metadata")
         if opts.get("thumbnail"):
             flags.append("--embed-thumbnail")
+        # The title for the UI; --print would imply --quiet, which hides the progress lines.
+        flags += ["--print", "before_dl:TARJIM-TITLE %(title)s", "--no-quiet"]
+        if opts.get("_thumb"):   # a copy of the thumbnail for the UI, outside out_dir
+            thumb = Path(opts["_thumb"])
+            flags += ["--write-thumbnail", "-P", f"thumbnail:{thumb.parent}",
+                      "-o", f"thumbnail:{thumb.name}.%(ext)s"]
 
         # Performance. Default to 4 parallel fragments (only affects HLS/DASH
         # fragmented formats; no-op for progressive files) unless the user set
@@ -189,6 +196,10 @@ class YtDlpEngine:
             if m and on_progress:
                 on_progress(ProgressEvent(percent=float(m.group(1)), speed=m.group(2) or "",
                                           eta=m.group(3) or "", stage="downloading", raw=line))
+            t = _TITLE.match(line)
+            if t and on_progress:
+                on_progress(ProgressEvent(stage="downloading", title=t.group(1).strip()[:300]))
+                return
             if "Unable to download video subtitles" in line:
                 sub_warn.append("Unable to" + line.split("Unable to", 1)[1])
             for rx in (_DEST, _MERGE, _ALREADY):

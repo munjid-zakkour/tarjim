@@ -106,6 +106,7 @@ class Job:
     opts: dict = field(default_factory=dict)  # download options, so resume/retry keep them
     pid: int = 0      # the process working on it: a dead one means it was interrupted
     run: str = ""     # that process's RUN_ID (tells a reused pid apart)
+    title: str = ""   # the video's title, once the engine reports it
 
     def transition(self, to: JobState) -> Job:
         to = JobState(to)

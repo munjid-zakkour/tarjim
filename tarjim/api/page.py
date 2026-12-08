@@ -93,9 +93,11 @@ details.fine[open]>summary::before{content:"－ "}
 .job{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:16px;margin-bottom:12px}
 .jt{display:flex;align-items:center;gap:12px}
 .ttl{flex:1;min-width:0}
-.ttl b,.ttl .u{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;direction:ltr;text-align:end}
+.ttl b,.ttl .u{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-align:right}
+.ttl .u{direction:ltr}
 .ttl b{font-weight:600}
 .ttl .u{font-size:12px;color:var(--muted)}
+.thumb{width:96px;height:54px;border-radius:10px;object-fit:cover;flex:none;background:var(--soft)}
 .ring{--p:0;width:46px;height:46px;border-radius:50%;flex:none;display:grid;place-items:center;font-size:12px;font-weight:600;
  background:radial-gradient(closest-side,var(--card) 78%,transparent 80%),conic-gradient(var(--gold) calc(var(--p)*1%),var(--soft) 0)}
 .ring.ok{background:radial-gradient(closest-side,var(--card) 78%,transparent 80%),conic-gradient(var(--ok) 100%,var(--soft) 0);color:var(--ok)}
@@ -341,10 +343,14 @@ function render(jobs){
       ? j.files.map(f=>`<span class="file">${esc(base(f))}</span>`).join('') : '';
     const info = j.burning ? esc(j.burn_info||'جارٍ الحرق… · Burning…')
       : active ? `<span class="m">${meta(j)}</span> ${st}` : files ? '' : st;
-    const title = done && (j.files||[]).length ? base(j.files[0]) : j.url;
+    const title = j.title || (done && (j.files||[]).length ? base(j.files[0]) : j.url);
+    // token in the query: an <img> can't send the header (as with the live-updates stream)
+    const thumb = j.thumb
+      ? `<img class="thumb" alt="" src="/api/jobs/${encodeURIComponent(j.id)}/thumb?token=${encodeURIComponent(TOKEN)}">` : '';
     return `<article class="job">
-      <div class="jt"><div class="ring ${ring[0]}" style="--p:${pct}">${ring[1]}</div>
-        <div class="ttl"><b>${esc(title)}</b>${title!==j.url?`<span class="u">${esc(j.url)}</span>`:''}</div></div>
+      <div class="jt">${thumb}
+        <div class="ttl"><b dir="auto">${esc(title)}</b>${title!==j.url?`<span class="u">${esc(j.url)}</span>`:''}</div>
+        <div class="ring ${ring[0]}" style="--p:${pct}">${ring[1]}</div></div>
       ${steps}
       ${j.error?`<div class="err">${esc(j.error)}</div>`:''}
       <div class="jm">${files}<span>${info}</span><span class="sp"></span>

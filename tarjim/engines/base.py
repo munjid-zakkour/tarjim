@@ -17,6 +17,7 @@ class ProgressEvent:
     eta: str = ""
     stage: str = ""                   # downloading | postprocessing | ...
     raw: str = ""
+    title: str = ""                   # the item's title, when the engine reports it
 
 
 @dataclass
