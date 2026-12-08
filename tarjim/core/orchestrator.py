@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import glob
 import os
+import shutil
+import tempfile
 import time
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -125,6 +127,14 @@ class Orchestrator:
             western_sidecars(res.files)
             if opts.get("clip"):
                 clip_sidecars(res.files, opts["clip"], since=started)
+            if opts.get("sub_file") and not stopped() and (video := find_video(res.files)):
+                scratch = tempfile.mkdtemp(prefix="tarjim_ext_")
+                try:   # external tracks first: generation must see (and translate) them
+                    ext = steps.externals(video, opts, scratch)
+                finally:
+                    shutil.rmtree(scratch, ignore_errors=True)
+                opts = {**opts, "_externals": {lang: str(p) for lang, p in ext.items()}}
+                job.files = job.files + [str(p) for p in ext.values() if str(p) not in job.files]
             if ((opts.get("ensure_arabic") or opts.get("gen_langs")) and not opts.get("audio_only")
                     and not stopped()):
                 try:

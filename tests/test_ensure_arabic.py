@@ -198,3 +198,17 @@ def test_web_checkbox_follows_default_and_sends_choice(tmp_path, monkeypatch):
     assert seen["opts"]["ensure_arabic"] is False
     c.post("/api/jobs", json={"url": "https://x.com/v", "ensure_arabic": True}, headers=h)
     assert seen["opts"]["ensure_arabic"] is True
+
+
+def test_external_foreign_file_is_translated_not_whispered(tmp_path, monkeypatch):
+    """A foreign --sub-file (no LANG=) is placed before generation and translated to Arabic:
+    it is neither mistaken for the Arabic track nor ignored in favour of Whisper."""
+    orch, calls = _setup(tmp_path, monkeypatch)
+    ext = tmp_path / "given.srt"
+    ext.write_text("1\n00:00:00,200 --> 00:00:01,500\nJe ne sais pas ce que vous voulez.\n",
+                   encoding="utf-8")
+    job, files = _run(orch, {"ensure_arabic": True, "sub_file": [str(ext)]})
+    assert calls["whisper"] == 0
+    assert calls["translate"] == [("clip [z9].fr.srt", "fr", "ar")]
+    assert "clip [z9].ar.srt" in files and "clip [z9].fr.srt" in files
+    assert job.state.value == "completed" and not job.error

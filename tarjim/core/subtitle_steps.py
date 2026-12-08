@@ -8,7 +8,7 @@ import re
 from pathlib import Path
 
 from ..security import guard_url
-from .lang import is_lang, lang_tag, split_langs, sub_lang_of
+from .lang import guess_lang, is_lang, lang_tag, split_langs, sub_lang_of
 
 _VIDEO_EXT = {".mp4", ".mkv", ".webm", ".mov", ".ts"}
 
@@ -97,18 +97,19 @@ def load_sub_file(spec: str, dest_dir: str) -> tuple[str, Path] | None:
     """Fetch/convert an external subtitle given as ``[LANG=]PATH_OR_URL``.
 
     Local files and http(s) URLs are supported; vtt/ass/ssa are converted to
-    srt via ffmpeg. Returns (lang, srt_path) or None. The URL is validated by
+    srt via ffmpeg. Without ``LANG=`` the language is guessed from the text (a foreign
+    file must not pass for the Arabic track). Returns (lang, srt_path) or None. The URL is validated by
     ``guard_url`` (scheme allowlist); it is the user's own CLI input.
     """
     import shutil
 
     from .burn import call_ffmpeg
 
-    lang, src = "ar", spec
+    lang, src = None, spec
     code, sep, rest = spec.partition("=")
-    if sep and rest and is_lang(code):     # 'AR=url' -> ('ar', 'url'); a bare url -> Arabic
+    if sep and rest and is_lang(code):     # 'AR=url' -> ('ar', 'url'); a bare url -> guessed
         lang, src = code.lower(), rest
-    raw = Path(dest_dir) / f"ext.{lang}.raw"
+    raw = Path(dest_dir) / "ext.raw"
     if re.match(r"^https?://", src):
         import urllib.request
         guard_url(src)  # scheme allowlist; reject leading '-'
@@ -126,9 +127,11 @@ def load_sub_file(spec: str, dest_dir: str) -> tuple[str, Path] | None:
         if not p.is_file():
             return None
         shutil.copy2(p, raw)
-    srt = Path(dest_dir) / f"ext.{lang}.srt"
     from .subs import decode_sub  # Windows-1256/UTF-16 -> UTF-8 before ffmpeg/our parser
-    raw.write_bytes(decode_sub(raw.read_bytes(), lang).encode("utf-8"))   # keep line endings as-is
+    text = decode_sub(raw.read_bytes(), lang)
+    raw.write_bytes(text.encode("utf-8"))   # keep line endings as-is
+    lang = lang or guess_lang(text)
+    srt = Path(dest_dir) / f"ext.{lang}.srt"
     head = raw.read_bytes()[:512].lstrip()
     if b"-->" in head and b"WEBVTT" not in head:
         raw.replace(srt)  # already SRT-like
@@ -198,6 +201,27 @@ class SubtitleSteps:
                        "pip install 'tarjim[translate]' for offline Argos models")
         return added, warning
 
+    def externals(self, video: Path, opts: dict, scratch: str) -> dict[str, Path]:
+        """``--sub-file`` tracks, copied beside the video like downloaded ones (the user's
+        choice wins over a download in the same language). Run before ``generate`` so a
+        foreign file is what gets translated. Returns {lang: sidecar}."""
+        import shutil
+
+        from . import subs as subs_mod
+
+        out: dict[str, Path] = {}
+        sf = opts.get("sub_file")
+        for spec in (sf if isinstance(sf, list) else [sf] if sf else []):
+            loaded = load_sub_file(str(spec), scratch)
+            if loaded:
+                lang, src = loaded
+                dst = video.with_name(f"{video.stem}.{lang}.srt")
+                shutil.copyfile(src, dst)
+                if opts.get("clip"):     # a file for the whole video: fit it to the clip
+                    subs_mod.clip_file(dst, opts["clip"])
+                out[lang] = dst
+        return out
+
     def tracks(self, video: Path, opts: dict, scratch: str) -> tuple[dict[str, Path], bool, list[str]]:
         """Subtitle tracks for ``video`` by language, ready to mux or burn (Arabic first).
 
@@ -212,19 +236,13 @@ class SubtitleSteps:
 
         by_lang = _sidecars(video)
         whispered, created = False, []
-        external: set[str] = set()
-        sf = opts.get("sub_file")
-        for spec in (sf if isinstance(sf, list) else [sf] if sf else []):
-            loaded = load_sub_file(str(spec), scratch)
-            if loaded:   # kept beside the video like a downloaded track (the user's choice wins)
-                lang, src = loaded
-                dst = video.with_name(f"{video.stem}.{lang}.srt")
-                shutil.copyfile(src, dst)
-                if opts.get("clip"):     # a file for the whole video: fit it to the clip
-                    subs_mod.clip_file(dst, opts["clip"])
-                by_lang[lang] = dst
-                external.add(lang)
-                created.append(str(dst))
+        if "_externals" in opts:     # already placed beside the video after the download
+            ext = {lang: Path(p) for lang, p in opts["_externals"].items()}
+        else:
+            ext = self.externals(video, opts, scratch)
+            created += [str(p) for p in ext.values()]
+        by_lang.update(ext)
+        external = set(ext)
         if not by_lang and (opts.get("whisper") or opts.get("auto_burn")):
             self.stage(TRANSCRIBING)
             try:   # whisper.cpp (GPU when available), whisperx fallback; auto language
