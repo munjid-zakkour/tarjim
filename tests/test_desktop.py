@@ -95,7 +95,7 @@ def test_launcher_routes(monkeypatch, tmp_path):
 
 def test_frozen_app_writes_utf8_to_a_cp1252_pipe(monkeypatch):
     import io
-    out = io.TextIOWrapper(io.BytesIO(), encoding="cp1252")   # a Windows pipe
+    out = io.TextIOWrapper(io.BytesIO(), encoding="cp1252", newline="\n")   # a Windows pipe
     monkeypatch.setattr(sys, "frozen", True, raising=False)
     monkeypatch.setattr(sys, "stdout", out)
     monkeypatch.setattr(sys, "stderr", out)
