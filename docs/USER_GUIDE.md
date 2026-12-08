@@ -45,7 +45,8 @@ tarjim web --no-open       # don't open a browser automatically
 
 - Bound to **127.0.0.1 only**, protected by a **per-session token** (in the URL).
 - Paste a URL, press **Download** / Enter, watch progress, cancel in place.
-- Exposing it to your LAN is possible but gated: `tarjim web --host 0.0.0.0 --allow-lan --password <pw>`.
+- Exposing it to your LAN is possible but gated: `tarjim web --host 0.0.0.0 --allow-lan` asks for a
+  password (or reads `TARJIM_WEB_PASSWORD`; `--password <pw>` works too but shows in `ps`).
   Other devices open `http://<this-computer's-IP>:<port>/` and sign in with the password.
   It is plain HTTP: anyone on the same network can read the traffic, so use it only on a network you trust.
 

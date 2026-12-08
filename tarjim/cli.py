@@ -10,6 +10,7 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 import typer
@@ -500,8 +501,10 @@ def web(
     out: str = typer.Option(".", "-o", "--out"),
     no_open: bool = typer.Option(False, "--no-open"),
     allow_lan: bool = typer.Option(False, "--allow-lan"),
-    password: str | None = typer.Option(None, "--password",
-                                        help="With --allow-lan: other devices sign in with it"),
+    password: str | None = typer.Option(
+        None, "--password", envvar="TARJIM_WEB_PASSWORD", show_envvar=True,
+        help="With --allow-lan: other devices sign in with it. Prefer the env var or the "
+             "prompt: a command-line value shows in `ps`"),
     jobs: int = typer.Option(3, "-j", "--jobs", help="Max downloads running at once (rest queue)"),
 ):
     """Launch the local Web UI (127.0.0.1 only by default)."""
@@ -516,8 +519,11 @@ def web(
     if not _is_local(host) and not allow_lan:
         typer.secho("Refusing non-local bind. Use --allow-lan with --password.", fg="red", err=True)
         raise typer.Exit(2)
+    if allow_lan and not password and sys.stdin.isatty():   # asked, not typed into argv
+        password = typer.prompt("LAN password", hide_input=True, confirmation_prompt=True)
     if allow_lan and not password:
-        typer.secho("--allow-lan requires --password.", fg="red", err=True)
+        typer.secho("--allow-lan requires a password (TARJIM_WEB_PASSWORD, the prompt, "
+                    "or --password).", fg="red", err=True)
         raise typer.Exit(2)
     if not port:
         port = _pick_port(host)

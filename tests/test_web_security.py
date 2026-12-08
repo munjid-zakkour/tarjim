@@ -4,6 +4,7 @@ from __future__ import annotations
 import os
 import sys
 import tempfile
+import types
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
@@ -104,3 +105,21 @@ def test_events_payload_is_sse_frame(tmp_path):
     import json as _json
     data = _json.loads(frame[len("data: "):].strip())
     assert len(data["jobs"]) == 1 and data["jobs"][0]["url"] == "https://x/v"
+
+
+def test_lan_password_comes_from_env_not_argv(monkeypatch):
+    """--allow-lan takes the password from TARJIM_WEB_PASSWORD (argv shows in `ps`)."""
+    from typer.testing import CliRunner
+
+    import tarjim.api.server as server
+    import tarjim.cli as cli
+    seen = {}
+    monkeypatch.setattr(server, "create_app", lambda **kw: seen.update(kw) or (_ for _ in ()).throw(
+        SystemExit(0)))
+    monkeypatch.setattr(cli, "_store", lambda: types.SimpleNamespace(set_setting=lambda *a: None))
+    r = CliRunner().invoke(cli.app, ["web", "--host", "127.0.0.1", "--port", "8799", "--allow-lan",
+                                     "--no-open"], env={"TARJIM_WEB_PASSWORD": "from-env"})
+    assert seen.get("password") == "from-env", r.output
+    r = CliRunner().invoke(cli.app, ["web", "--allow-lan", "--no-open", "--port", "8799"],
+                           env={"TARJIM_WEB_PASSWORD": ""})
+    assert r.exit_code == 2 and "TARJIM_WEB_PASSWORD" in r.output   # no tty: no prompt
