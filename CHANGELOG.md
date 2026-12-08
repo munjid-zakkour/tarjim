@@ -14,6 +14,7 @@ All notable changes to this project are documented here. The format follows
 - **Subtitles:** `--ensure-arabic` / `--no-ensure-arabic` (default from `tarjim config ensure_arabic on|off`) guarantees an Arabic `.srt`: existing captions are translated offline (argos); with none, `whisper-cli -l auto` transcribes and non-Arabic speech is translated, keeping the original transcript. Missing tools degrade to a warning, never a failed job.
 - **Web:** *Auto Arabic subtitles* checkbox (initial state follows the config default).
 - **CLI:** `tarjim config KEY [VALUE]` to show/change defaults.
+- **Web:** a theme menu next to the logo: System, Light, Dark, or Custom (pick a background and an accent colour; the rest is derived, and a dark background gets the dark base). The choice is kept in a cookie and rendered by the server, so pages load in it without a flash and without an inline script.
 - **Web:** a grouped font menu for burning: the installed Arabic fonts (popular Google Fonts plus those macOS and Windows ship), installed Latin fonts for the English line, and popular free Arabic fonts that are not installed yet (listed, greyed out). The live preview uses the chosen font. `tarjim fonts` and `doctor` detect the longer list too.
 - **Web:** job cards show the video's title and thumbnail. yt-dlp reports the title during the download, and a copy of the thumbnail is kept in the app's data folder (`thumbs/`, never the output folder). That copy is served by the page itself, so the CSP stays `img-src 'self'`, and it is deleted with the card.
 
