@@ -427,8 +427,10 @@ def create_app(out_dir: str = ".", token: str | None = None,
                 with sched:
                     running.discard(job.id)
                     holds.discard(job.id)
-                    if paused_stop and job.id not in order:
-                        order.append(job.id)      # keep it queued (held) for resume
+                    if paused_stop:
+                        cancels[job.id] = threading.Event()   # the pause's stop must not end the resumed run
+                        if job.id not in order:
+                            order.append(job.id)  # keep it queued (held) for resume
                 _pump()
 
         threading.Thread(target=_work, daemon=True).start()
