@@ -94,3 +94,20 @@ def test_windows_1256_and_utf16_subtitles_are_read_and_converted(tmp_path):
         assert subs.parse_srt(subs.read_sub(p))[0].text == "مرحبا بالعالم، café"
         subs.western_digits_file(p)
         assert p.read_bytes().decode("utf-8") == text
+
+
+
+def test_single_byte_subtitles_decode_by_track_language(tmp_path):
+    """No UTF-8 and no BOM: the track's language picks the Windows code page."""
+    from tarjim.core import subs
+    cases = {"ru": "Привет, мир", "tr": "Günaydın, şöyle", "el": "Καλημέρα", "pl": "Zażółć gęślą",
+             "ar": "مرحبا بالعالم", "fr": "Ça va très bien"}
+    for lang, line in cases.items():
+        p = tmp_path / f"m.{lang}.srt"
+        p.write_bytes(f"1\n00:00:01,000 --> 00:00:02,000\n{line}\n".encode(subs._CODEPAGE.get(lang, "cp1256")))
+        assert subs.parse_srt(subs.read_sub(p))[0].text == line, lang
+        subs.western_digits_file(p)                                   # rewritten as UTF-8
+        assert line in p.read_bytes().decode("utf-8")
+    unknown = tmp_path / "m.srt"                                        # no language: Arabic default
+    unknown.write_bytes("1\n00:00:01,000 --> 00:00:02,000\nمرحبا\n".encode("cp1256"))
+    assert "مرحبا" in subs.read_sub(unknown)
