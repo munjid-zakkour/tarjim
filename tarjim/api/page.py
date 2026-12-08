@@ -72,6 +72,7 @@ details.fine[open]>summary::before{content:"－ "}
 .opt input[type=text],.opt input[type=number],.opt select{margin-inline-start:auto;border:1px solid var(--line);
  background:var(--bg);border-radius:8px;padding:4px 8px;font-size:13px;width:130px;min-width:0}
 .opt input[type=text]{direction:ltr}
+.opt select{width:auto;max-width:60%}
 .opt input[type=color]{margin-inline-start:auto;width:36px;height:28px;border:1px solid var(--line);border-radius:8px;background:var(--bg);padding:2px;cursor:pointer}
 .full{grid-column:1/-1}
 .preview{height:120px;border-radius:12px;background:
@@ -79,8 +80,13 @@ details.fine[open]>summary::before{content:"－ "}
  display:flex;align-items:flex-end;justify-content:center;overflow:hidden}
 .preview b{font-family:"Cairo","Geeza Pro",sans-serif;color:#fff;font-size:28px;font-weight:400;padding-bottom:24px;
  text-align:center;direction:rtl;max-width:92%;text-shadow:0 0 1.6px #000,0 0 1.6px #000,1px 1px .8px #000}
-.card{text-align:center}
-.card img{max-width:100%;border-radius:10px;border:1px solid var(--line)}
+.preview img{max-width:100%;display:block;margin:auto;border-radius:10px}
+.preview.real{height:auto;background:none}
+.more>summary{list-style:none;cursor:pointer}
+.more>summary::-webkit-details-marker{display:none}
+.more>summary h3::before{content:"＋ "}
+.more[open]>summary h3::before{content:"－ "}
+.more[open]>summary{margin-bottom:8px}
 .subs{border:1px solid var(--line);border-radius:10px;padding:10px 12px}
 .subs h4{margin:0 0 8px;font-size:12px;color:var(--muted);font-weight:500}
 .subs .rows{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:6px 14px;max-height:190px;overflow:auto}
@@ -216,65 +222,67 @@ def render_index(token: str, ensure_arabic: bool = False) -> str:
     <summary>ضبط دقيق · Fine-tune</summary>
     <div class="groups">
       <div class="grp"><h3>الترجمة · SUBTITLES</h3><div class="opts">
-        <label class="opt"><input id="ar" type="checkbox"{checked}> ترجمة عربية تلقائية · Auto Arabic</label>
-        <label class="opt">توليد لغات أخرى · Also <input id="genl" type="text" maxlength="40" placeholder="fr,tr" dir="ltr" autocomplete="off"></label>
-        <label class="opt"><input id="embed" type="checkbox"> تضمين كمسار · Embed track</label>
-        <label class="opt"><input id="arnorm" type="checkbox"> تطبيع عربي · Normalize</label>
-        <label class="opt"><input id="clean" type="checkbox"> تنظيف الترجمة · Clean</label>
-        <label class="opt"><input id="whisper" type="checkbox"> بلا ترجمة؟ Whisper ثم حرق</label>
-        <label class="opt">إزاحة (ث) · Offset s <input id="offset" type="number" step="0.1" placeholder="0"></label>
-        <label class="opt">مسارات ثنائية · Dual <input id="dual" type="text" maxlength="40" placeholder="ar+en,ar+fr" dir="ltr" autocomplete="off"></label>
+        <label class="opt full"><input id="ar" type="checkbox"{checked}> ترجمة عربية تلقائية — تُترجَم الموجودة، وإن لم توجد تُستخرج من الصوت · Auto Arabic (translate, or transcribe if none)</label>
+        <label class="opt">لغات أخرى · Also generate <input id="genl" type="text" maxlength="40" placeholder="fr,tr" dir="ltr" autocomplete="off"></label>
+        <label class="opt"><input id="embed" type="checkbox"> داخل الفيديو أيضًا (مسار) · Also as a track</label>
         <div class="subs full" id="subs" hidden>
           <h4>الترجمات المتاحة — اختر مكان كل ترجمة · Available subtitles — choose where each one goes</h4>
           <div class="rows" id="subrows"></div>
         </div>
+        <label class="opt"><input id="clean" type="checkbox"> تنظيف النص · Clean text</label>
+        <label class="opt"><input id="arnorm" type="checkbox"> تطبيع العربية · Normalize Arabic</label>
+        <label class="opt">إزاحة التوقيت (ث) · Offset s <input id="offset" type="number" step="0.1" placeholder="0"></label>
       </div></div>
-      <div class="grp"><h3>الحرق · BURN-IN</h3><div class="opts">
-        <label class="opt">الترجمة المحروقة · Burn
+      <div class="grp"><h3>الحرق على الصورة · BURN-IN</h3><div class="opts">
+        <label class="opt full">الترجمة المحروقة · Burn
           <select id="burnsel">
             <option value="">بلا · None</option>
             <option value="ar">العربية · Arabic</option>
             <option value="en">الإنجليزية · English</option>
             <option value="ar+en">العربية + الإنجليزية · Both</option>
           </select></label>
-        <label class="opt">الخط · Font <input id="font" type="text" maxlength="64" list="fontlist" placeholder="Amiri" autocomplete="off"></label>
-        <datalist id="fontlist"></datalist>
-        <label class="opt">اللون · Colour <input id="color" type="color" value="#ffffff"></label>
-        <label class="opt">الحجم · Size <input id="size" type="number" min="12" max="72" placeholder="28"></label>
-        <label class="opt">الحدّ · Outline <input id="outline" type="number" min="0" max="6" step="0.2" placeholder="1.6"></label>
-        <label class="opt">لون الحدّ · Outline colour <input id="ocolor" type="color" value="#000000"></label>
-        <label class="opt">الهامش · Margin <input id="margin" type="number" min="0" max="120" placeholder="24"></label>
-        <label class="opt">الظل · Shadow <input id="shadow" type="number" min="0" max="10" step="0.5" placeholder="0"></label>
-        <label class="opt">حجم السطر العلوي · Top line <input id="topsize" type="number" min="8" max="200" placeholder="22"></label>
-        <span class="opt"><button type="button" id="cardbtn" class="btn">معاينة حقيقية · Style card</button></span>
-        <div class="preview full"><b id="pv">نموذج ترجمة عربية · 123</b></div>
-        <div class="card full"><img id="card" alt="" hidden></div>
+        <div class="full opts" id="burnstyle" hidden>
+          <label class="opt">الخط · Font <input id="font" type="text" maxlength="64" list="fontlist" placeholder="Amiri" autocomplete="off"></label>
+          <datalist id="fontlist"></datalist>
+          <label class="opt">الحجم · Size <input id="size" type="number" min="12" max="72" placeholder="28"></label>
+          <label class="opt">اللون · Colour <input id="color" type="color" value="#ffffff"></label>
+          <label class="opt">حجم السطر العلوي · Top line <input id="topsize" type="number" min="8" max="200" placeholder="22"></label>
+          <label class="opt">سُمك الحدّ · Outline <input id="outline" type="number" min="0" max="6" step="0.2" placeholder="1.6"></label>
+          <label class="opt">لون الحدّ · Outline colour <input id="ocolor" type="color" value="#000000"></label>
+          <label class="opt">الظل · Shadow <input id="shadow" type="number" min="0" max="10" step="0.5" placeholder="0"></label>
+          <label class="opt">الهامش السفلي · Margin <input id="margin" type="number" min="0" max="120" placeholder="24"></label>
+          <div class="preview full"><b id="pv">نموذج ترجمة عربية · 123</b><img id="card" alt="" hidden></div>
+          <span class="opt full"><button type="button" id="cardbtn" class="btn">معاينة بالحرق الحقيقي · Real burn preview</button></span>
+        </div>
       </div></div>
       <div class="grp"><h3>الملف · OUTPUT</h3><div class="opts">
-        <label class="opt">الجودة القصوى · Max quality
+        <label class="opt">الجودة · Quality
           <select id="quality">
-            <option value="">تلقائي · Auto</option>
+            <option value="">أفضل المتاح · Best</option>
             <option value="2160">2160p (4K)</option>
             <option value="1440">1440p</option>
             <option value="1080">1080p</option>
             <option value="720">720p</option>
             <option value="480">480p</option>
+            <option value="audio">صوت فقط · Audio only</option>
           </select></label>
         <label class="opt">مقطع · Clip <input id="clip" type="text" maxlength="40" placeholder="0:30-1:45" dir="ltr"></label>
-        <label class="opt"><input id="audio" type="checkbox"> صوت فقط · Audio only</label>
-        <label class="opt"><input id="thumb" type="checkbox"> الصورة المصغّرة · Thumbnail</label>
-        <label class="opt">الحجم الأقصى MB · Max size <input id="maxsize" type="number" min="1" placeholder="64"></label>
-        <label class="opt">CRF <input id="crf" type="number" min="0" max="51" placeholder="18"></label>
-        <label class="opt"><input id="hw" type="checkbox"> ترميز بالعتاد · Hardware encode</label>
-        <label class="opt"><input id="archive" type="checkbox"> تخطّي ما نُزّل سابقًا · Skip downloaded</label>
+        <label class="opt">اسم الملف · File name <input id="fname" type="text" maxlength="200" placeholder="%(title)s" autocomplete="off"></label>
         <label class="opt">SponsorBlock
           <select id="sponsor">
             <option value="">بلا · Off</option>
             <option value="mark">تعليم المقاطع · Mark chapters</option>
             <option value="remove">حذف المقاطع · Remove segments</option>
           </select></label>
-        <label class="opt">اسم الملف · File name <input id="fname" type="text" maxlength="200" placeholder="%(title)s" autocomplete="off"></label>
+        <label class="opt"><input id="thumb" type="checkbox"> تضمين الصورة المصغّرة · Embed thumbnail</label>
+        <label class="opt"><input id="archive" type="checkbox"> تخطّي ما نُزّل سابقًا · Skip downloaded</label>
       </div></div>
+      <details class="grp more"><summary><h3>متقدّم · ADVANCED</h3></summary><div class="opts">
+        <label class="opt">الحجم الأقصى MB · Max size <input id="maxsize" type="number" min="1" placeholder="64"></label>
+        <label class="opt">جودة الترميز CRF · Quality <input id="crf" type="number" min="0" max="51" placeholder="18"></label>
+        <label class="opt"><input id="hw" type="checkbox"> ترميز بالعتاد · Hardware encode</label>
+        <label class="opt">مسارات ثنائية مدمجة · Merged dual tracks <input id="dual" type="text" maxlength="40" placeholder="ar+en,ar+fr" dir="ltr" autocomplete="off"></label>
+      </div></details>
     </div>
   </details>
 
@@ -388,15 +396,20 @@ function collectOpts(url){
   if ($('genl').value.trim()) o.gen_langs = $('genl').value.trim();
   const bs = $('burnsel').value;          // '' none · 'ar'/'en' one · 'ar+en' both
   if(bs === 'ar+en') o.dual_burn = true;
-  else if(bs){ o.burn = true; o.burn_lang = bs; }
+  else if(bs && !bs.startsWith('t:')){ o.burn = true; o.burn_lang = bs; }
   if($('embed').checked) o.embed_subs = true;
-  if($('audio').checked) o.audio = true;
   if($('thumb').checked) o.thumbnail = true;
   if($('arnorm').checked) o.ar_normalize = true;
-  if($('quality').value) o.max_height = parseInt($('quality').value, 10);
-  const picked = [...document.querySelectorAll('#subrows select')].filter(s=>s.value);
-  if(picked.length)
-    o.tracks = picked.map(s=>({lang:s.dataset.lang, auto:s.dataset.auto==='1', place:s.value}));
+  const q = $('quality').value;          // a height, or 'audio' (audio only)
+  if(q === 'audio') o.audio = true;
+  else if(q) o.max_height = parseInt(q, 10);
+  const tracks = [...document.querySelectorAll('#subrows select')].filter(s=>s.value)
+    .map(s=>({lang:s.dataset.lang, auto:s.dataset.auto==='1', place:s.value}));
+  if(bs.startsWith('t:')){                // another language the video offers -> burn that track
+    const [, lang, auto] = bs.split(':');
+    tracks.push({lang, auto: auto === '1', place: 'burn'});
+  }
+  if(tracks.length) o.tracks = tracks;
   if($('color').value.toLowerCase() !== '#ffffff') o.sub_color = $('color').value;
   if($('size').value) o.sub_size = parseInt($('size').value, 10);
   if($('outline').value) o.sub_outline = parseFloat($('outline').value);
@@ -404,7 +417,6 @@ function collectOpts(url){
   const v = (id)=> $(id).value.trim();
   const pre = $('preset').querySelector('input:checked');
   if(pre && pre.value) o.preset = pre.value;
-  if($('whisper').checked) o.whisper = true;
   if($('clean').checked) o.clean_subs = true;
   if($('hw').checked) o.hw = true;
   if($('archive').checked) o.archive = true;
@@ -450,7 +462,7 @@ $('cardbtn').onclick = async ()=>{
   try{
     const o = collectOpts('');
     const d = await jpost('/api/stylecard', {...o, dual: !!(o.dual || o.dual_burn)});
-    if(d && d.png){ $('card').src = d.png; $('card').hidden = false; }
+    if(d && d.png){ $('card').src = d.png; showCard(true); }
   }catch(e){}
   finally{ b.disabled = false; }
 };
@@ -473,21 +485,36 @@ function updatePreview(){
   $(id).addEventListener('input', updatePreview);
 });
 updatePreview();
+// one preview: the live CSS sketch, or the real burn after "Real burn preview" until a style changes
+function showCard(on){
+  $('card').hidden = !on; $('pv').hidden = on;
+  $('card').closest('.preview').classList.toggle('real', on);
+}
+$('burnstyle').addEventListener('input', ()=> showCard(false));
+// style controls only matter when something is burned (the burn menu or a burning preset)
+const BURNING_PRESETS = ['social', 'whatsapp', 'study', 'coursera'];
+function syncBurn(){
+  const pre = $('preset').querySelector('input:checked');
+  $('burnstyle').hidden = !($('burnsel').value || (pre && BURNING_PRESETS.includes(pre.value)));
+}
+$('burnsel').addEventListener('change', syncBurn);
+$('preset').addEventListener('change', syncBurn);
+syncBurn();
 
 // one plain sentence of what Download will do, from the options as they stand
-const BURN_AR = {ar:'العربية', en:'الإنجليزية', 'ar+en':'العربية + الإنجليزية'};
 function summary(){
   const b = (s)=> '<b>' + esc(s) + '</b>';
   const pre = $('preset').querySelector('input:checked');
   const q = $('quality').value, bs = $('burnsel').value, gen = $('genl').value.trim(), clip = $('clip').value.trim();
+  const burnName = bs ? $('burnsel').selectedOptions[0].textContent.split(' · ')[0] : '';
   const parts = [];
   if(pre && pre.value) parts.push('بالإعداد الجاهز ' + b(pre.nextElementSibling.querySelector('b').textContent) + ' (يتقدّم على ما يخالفه)');
-  parts.push($('audio').checked ? 'سيُنزَّل ' + b('الصوت فقط')
+  parts.push(q === 'audio' ? 'سيُنزَّل ' + b('الصوت فقط')
     : 'سيُنزَّل الفيديو بجودة ' + b(q ? q + 'p' : 'أفضل المتاح'));
   if(clip) parts.push('المقطع ' + b(clip) + ' فقط');
   if($('ar').checked) parts.push('مع ترجمة ' + b('عربية') + ' تُترجَم آليًا إن لم تتوفر');
   if(gen) parts.push('وتُولَّد أيضًا ' + b(gen));
-  if(bs) parts.push('وتُحرَق ' + b(BURN_AR[bs] || bs) + ' على الصورة');
+  if(bs) parts.push('وتُحرَق ' + b(burnName) + ' على الصورة');
   if($('embed').checked) parts.push('وتُضمَّن الترجمة كمسار');
   $('summary').innerHTML = parts.join('، ') + '.';
 }
@@ -546,13 +573,15 @@ $('probe').onclick = async ()=>{
   try{
     const d = await jget('/api/formats?url=' + encodeURIComponent(url));
     const hs = (d && d.heights) || [];
-    const q = $('quality'); q.innerHTML = '<option value="">تلقائي · Auto</option>';
+    const q = $('quality'), audio = q.querySelector('option[value=audio]');
+    q.querySelectorAll('option:not([value=""]):not([value=audio])').forEach(o=> o.remove());
     for(const h of hs){
       const o = document.createElement('option');
       o.value = h; o.textContent = h + 'p' + (h>=2160?' (4K)':'');
-      q.appendChild(o);
+      q.insertBefore(o, audio);
     }
     renderSubs((d && d.subtitles) || []);
+    burnChoices((d && d.subtitles) || []);
     $('found').textContent = (d && d.title ? 'وُجد: ' + d.title + ' · ' : '')
       + hs.length + ' جودة · ' + ((d && d.subtitles) || []).length + ' ترجمة';
     summary();
@@ -562,8 +591,20 @@ $('probe').onclick = async ()=>{
 };
 // subtitle tracks the video offers (names come from the site -> textContent only)
 const KIND = {up:'مرفوعة · uploaded', auto:'تلقائية · auto', tr:'مترجمة آليًا · machine'};
+// burning is chosen in one place only: the burn menu (which lists these tracks too)
 const PLACES = [['', '— لا · skip'], ['soft', 'داخل الفيديو · in video'], ['file', 'ملف منفصل · .srt file'],
-                ['both', 'داخل + ملف · in video + file'], ['burn', 'محروقة · burned in']];
+                ['both', 'داخل + ملف · in video + file']];
+function burnChoices(tracks){
+  const sel = $('burnsel');
+  sel.querySelectorAll('option.dyn').forEach(o=> o.remove());
+  for(const t of tracks){
+    if(t.lang === 'ar' || t.lang === 'en') continue;       // already in the menu
+    const o = document.createElement('option'); o.className = 'dyn';
+    o.value = 't:' + t.lang + ':' + (t.auto ? '1' : '0');
+    o.textContent = t.name + ' (' + t.lang + ')';
+    sel.appendChild(o);
+  }
+}
 function renderSubs(tracks){
   const box = $('subs'), rows = $('subrows'); rows.replaceChildren();
   box.hidden = false;

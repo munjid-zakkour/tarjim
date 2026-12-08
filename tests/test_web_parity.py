@@ -107,4 +107,4 @@ def test_stylecard_and_fonts(tmp_path, monkeypatch):
     page = c.get("/").text
     assert "[hidden]{display:none!important}" in page   # .multi{display:grid} must still hide
     assert all(f'id="{i}"' in page for i in ("kind", "multitext", "preset", "crf", "clip", "dual",
-                                              "sponsor", "font", "cardbtn", "whisper"))
+                                              "sponsor", "font", "cardbtn"))
