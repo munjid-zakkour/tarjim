@@ -124,6 +124,26 @@ def niced(cmd: list[str]) -> tuple[list[str], dict]:
     return ([nice, "-n", "10", *cmd] if nice else cmd), {}
 
 
+class Canceled(RuntimeError):
+    """The user canceled a long step (burn, transcription, translation)."""
+
+
+def run_until(cmd: list[str], cancel=None, capture: bool = False, **kw):
+    """``subprocess.run`` that a set ``cancel`` event stops within ~0.5 s (the process
+    is terminated and Canceled raised). ``capture`` returns stdout/stderr as text."""
+    pipe = subprocess.PIPE if capture else None
+    with subprocess.Popen(cmd, stdout=pipe, stderr=pipe, text=capture, **kw) as p:
+        while True:
+            try:
+                out, err = p.communicate(timeout=0.5)   # retrying loses no output
+                return subprocess.CompletedProcess(cmd, p.returncode, out, err)
+            except subprocess.TimeoutExpired:
+                if cancel is not None and cancel.is_set():
+                    p.terminate()
+                    p.communicate()
+                    raise Canceled("canceled") from None
+
+
 def _ffmpeg(*args: str, on_progress=None, duration: float | None = None, cancel=None) -> int:
     """Run ffmpeg quietly. With ``on_progress`` and the input ``duration`` it reports
     ``on_progress(percent, speed, eta)`` about twice a second (ffmpeg ``-progress``);

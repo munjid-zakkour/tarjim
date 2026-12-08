@@ -195,7 +195,7 @@ def test_burn_whisper_fallback_when_no_subs(tmp_path, monkeypatch):
     video.write_bytes(b"\0")          # video only, no .srt sidecar
     burned = {}
 
-    def fake_transcribe(media, dest_dir, lang=None, model=None):
+    def fake_transcribe(media, dest_dir, lang=None, model=None, cancel=None):
         srt = tmp_path / "clip [z9].ar.srt"
         srt.write_text(_SRT, encoding="utf-8")
         return srt, "ar"
@@ -246,7 +246,7 @@ def test_burn_translate_adds_target(tmp_path, monkeypatch):
     video.write_bytes(b"\0")
     (tmp_path / "clip [z9].ar.srt").write_text(_SRT, encoding="utf-8")
 
-    def fake_translate(src, out, frm, to):
+    def fake_translate(src, out, frm, to, cancel=None):
         Path(out).write_text(_SRT, encoding="utf-8")
         return True
 

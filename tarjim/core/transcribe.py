@@ -11,9 +11,9 @@ from __future__ import annotations
 
 import re
 import shutil
-import subprocess
 from pathlib import Path
 
+from .burn import Canceled, run_until
 from .burn import niced as _niced
 
 WHISPER_CPP_MODEL = "~/models/ggml-large-v3.bin"
@@ -36,7 +36,7 @@ def build_command(media, out_dir, binary: str = "whisperx", model: str = "base",
 
 
 def run_transcribe(media, out_dir=None, binary: str = "whisperx", model: str = "base",
-                   lang: str | None = None, diarize: bool = False) -> dict:
+                   lang: str | None = None, diarize: bool = False, cancel=None) -> dict:
     if shutil.which(binary) is None:
         raise RuntimeError(f"{binary} is not installed "
                            "(pip install whisperx; --diarize also needs a HuggingFace token)")
@@ -45,7 +45,7 @@ def run_transcribe(media, out_dir=None, binary: str = "whisperx", model: str = "
     cmd = build_command(media, str(out), binary=binary, model=model, lang=lang, diarize=diarize)
     before = set(out.glob("*.srt"))
     run_cmd, kw = _niced(cmd)
-    r = subprocess.run(run_cmd, **kw)
+    r = run_until(run_cmd, cancel, **kw)
     new = [str(p) for p in out.glob("*.srt") if p not in before]
     return {"ok": r.returncode == 0, "subtitles": new, "cmd": " ".join(cmd)}
 
@@ -75,7 +75,7 @@ def gpu_backend() -> str | None:
 
 
 def whisper_cpp(media, out_dir, model: str | None = None,
-                lang: str | None = None) -> tuple[Path, str]:
+                lang: str | None = None, cancel=None) -> tuple[Path, str]:
     """Transcribe with whisper.cpp (``whisper-cli -l auto|LANG``). Returns
     (srt_path, language); raises RuntimeError with a fix hint on failure."""
     from .burn import _ffmpeg
@@ -89,13 +89,17 @@ def whisper_cpp(media, out_dir, model: str | None = None,
                            "https://huggingface.co/ggerganov/whisper.cpp)")
     wav = Path(out_dir) / "audio.wav"
     src = Path(media).expanduser().resolve()   # absolute -> never parsed as an option
-    if _ffmpeg("-i", str(src), "-ar", "16000", "-ac", "1", "-c:a", "pcm_s16le", str(wav)) != 0:
+    code = _ffmpeg("-i", str(src), "-ar", "16000", "-ac", "1", "-c:a", "pcm_s16le", str(wav),
+                   cancel=cancel)
+    if cancel is not None and cancel.is_set():
+        raise Canceled("canceled")
+    if code != 0:
         raise RuntimeError("could not extract audio for transcription")
     base = Path(out_dir) / "whisper_out"
     lang = lang if lang and re.fullmatch(r"[a-z]{2,3}", lang) else None
     cmd, kw = _niced([wbin, "-m", str(mp), "-f", str(wav), "-l", lang or "auto",
                       "-osrt", "-of", str(base)])
-    r = subprocess.run(cmd, capture_output=True, text=True, **kw)
+    r = run_until(cmd, cancel, capture=True, **kw)
     srt = base.with_suffix(".srt")
     if r.returncode != 0 or not srt.is_file() or srt.stat().st_size == 0:
         raise RuntimeError("Whisper transcription failed")
@@ -106,7 +110,7 @@ def whisper_cpp(media, out_dir, model: str | None = None,
 
 
 def transcribe_beside(media, dest_dir, lang: str | None = None,
-                      model: str | None = None) -> tuple[Path, str]:
+                      model: str | None = None, cancel=None) -> tuple[Path, str]:
     """Transcribe ``media`` into ``dest_dir/<stem>.<lang>.srt``: whisper.cpp first
     (GPU when available), whisperx if whisper.cpp can't run. Returns (srt, lang);
     raises RuntimeError (with an install hint) when neither works."""
@@ -114,12 +118,12 @@ def transcribe_beside(media, dest_dir, lang: str | None = None,
     media = Path(media).expanduser().resolve()
     with tempfile.TemporaryDirectory(prefix="tarjim_whisper_") as scratch:
         try:
-            srt, got = whisper_cpp(media, scratch, model=model, lang=lang)
+            srt, got = whisper_cpp(media, scratch, model=model, lang=lang, cancel=cancel)
         except RuntimeError as first:
-            if not shutil.which("whisperx"):
+            if isinstance(first, Canceled) or not shutil.which("whisperx"):
                 raise
             name = model if model and re.fullmatch(r"[\w.-]+", model) else "base"
-            res = run_transcribe(media, scratch, model=name, lang=lang)
+            res = run_transcribe(media, scratch, model=name, lang=lang, cancel=cancel)
             if not (res["ok"] and res["subtitles"]):
                 raise RuntimeError(f"Whisper transcription failed ({first})") from first
             srt, got = Path(res["subtitles"][0]), (lang or "und")

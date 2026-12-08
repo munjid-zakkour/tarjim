@@ -250,6 +250,7 @@ class Orchestrator:
             job.transition(JobState.CANCELED if stopped() else JobState.COMPLETED)
             if stopped():
                 _stage()
+                job.error = ""     # warnings from the interrupted step are noise
             self.store.save(job)
         elif res.error == "canceled":
             if job.state not in (JobState.COMPLETED, JobState.CANCELED):
@@ -289,7 +290,7 @@ class Orchestrator:
             self._stage(TRANSCRIBING)
             try:
                 src, src_lang = transcribe.transcribe_beside(
-                    video, video.parent, model=opts.get("whisper_model"))
+                    video, video.parent, model=opts.get("whisper_model"), cancel=self._cancel)
             except RuntimeError as e:
                 return [], f"no subtitles generated: {e}"
             added.append(str(src))
@@ -298,9 +299,11 @@ class Orchestrator:
         for tgt in todo:
             if base_lang(frm) == tgt:
                 continue
+            if self._cancel is not None and self._cancel.is_set():
+                break
             out = video.with_name(f"{video.stem}.{tgt}.srt")
             self._stage(TRANSLATING.format(tgt))
-            if subs_mod.translate_file(src, out, frm, tgt):
+            if subs_mod.translate_file(src, out, frm, tgt, cancel=self._cancel):
                 made.append(str(out))
             else:
                 failed.append(tgt)
@@ -336,7 +339,8 @@ class Orchestrator:
             try:   # whisper.cpp (GPU when available), whisperx fallback; auto language
                 from .transcribe import transcribe_beside
                 srt, wlang = transcribe_beside(video, video.parent, lang=opts.get("whisper_lang"),
-                                               model=opts.get("whisper_model"))
+                                               model=opts.get("whisper_model"),
+                                               cancel=self._cancel)
                 by_lang[wlang] = srt
                 whispered = True
                 created.append(str(srt))
@@ -347,7 +351,8 @@ class Orchestrator:
             srcl, srcp = next(iter(by_lang.items()))
             dst = video.with_name(f"{video.stem}.{tgt}.srt")
             self._stage(TRANSLATING.format(tgt))
-            if subs_mod.translate_file(srcp, dst, srcl if srcl != "und" else "en", tgt):
+            if subs_mod.translate_file(srcp, dst, srcl if srcl != "und" else "en", tgt,
+                                       cancel=self._cancel):
                 by_lang[tgt] = dst
                 created.append(str(dst))
         if (opts.get("clean_subs") or opts.get("sub_offset")

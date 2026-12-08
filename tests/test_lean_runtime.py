@@ -112,3 +112,74 @@ def test_cancel_during_post_processing_cancels_the_job(tmp_path, monkeypatch):
     orch = Orchestrator(Store(":memory:"), out_dir=str(tmp_path), ytdlp=Eng(), http=Eng())
     job = orch.run(orch.add("https://x.com/v"), {"burn": True}, cancel=stop)
     assert job.state == JobState.CANCELED and job.files == [str(video)]
+
+
+@pytest.mark.skipif(os.name == "nt", reason="uses POSIX sleep/echo")
+def test_run_until_returns_output_or_stops_on_cancel():
+    assert burn.run_until(["echo", "hi"], capture=True).stdout == "hi\n"
+    stop = threading.Event()
+    threading.Timer(0.3, stop.set).start()
+    t0 = time.monotonic()
+    with pytest.raises(burn.Canceled):
+        burn.run_until(["sleep", "30"], stop)
+    assert time.monotonic() - t0 < 3
+
+
+def test_canceled_whisper_does_not_fall_back_to_whisperx(tmp_path, monkeypatch):
+    from tarjim.core import transcribe as tr
+    called = []
+
+    def canceled(*a, **k):
+        raise burn.Canceled("canceled")
+    monkeypatch.setattr(tr, "whisper_cpp", canceled)
+    monkeypatch.setattr(tr.shutil, "which", lambda b: "/bin/" + b)
+    monkeypatch.setattr(tr, "run_transcribe", lambda *a, **k: called.append(1))
+    with pytest.raises(burn.Canceled):
+        tr.transcribe_beside(tmp_path / "v.mp4", tmp_path, cancel=threading.Event())
+    assert called == []
+
+
+def test_translation_stops_between_batches(monkeypatch):
+    import sys
+    import types
+
+    from tarjim.core import translate as t
+    stop, batches, argos = threading.Event(), [], []
+    monkeypatch.setitem(sys.modules, "anthropic", types.SimpleNamespace(Anthropic=lambda: None))
+    monkeypatch.setattr(t, "engine_name", lambda prefer=None: "claude")
+
+    def one_batch(client, items, context, src, tgt):
+        batches.append(len(items))
+        stop.set()                                  # canceled while this batch was out
+        return {i: "x" for i, _ in items}
+    monkeypatch.setattr(t, "_claude_batch", one_batch)
+    monkeypatch.setattr(t, "_argos", lambda *a, **k: argos.append(1) or {})
+    assert t.translate_texts([f"line {i}" for i in range(100)], "en", "ar", cancel=stop) == (None, "claude")
+    assert batches == [t.BATCH] and argos == []      # no more batches, no Argos for the rest
+
+
+def test_cancel_during_whisper_cancels_job_without_error(tmp_path, monkeypatch):
+    from tarjim.core import transcribe as tr
+    from tarjim.core.job import JobState
+    from tarjim.core.orchestrator import Orchestrator
+    from tarjim.engines.base import EngineResult
+    from tarjim.store import Store
+
+    video = tmp_path / "v.mp4"
+    video.write_bytes(b"x")
+    stop = threading.Event()
+
+    class Eng:
+        name = "fake"
+
+        def download(self, url, out_dir, opts, on_progress=None, cancel=None):
+            return EngineResult(ok=True, files=[str(video)])
+
+    def whisper(media, dest, model=None, lang=None, cancel=None):
+        assert cancel is stop
+        stop.set()
+        raise burn.Canceled("canceled")
+    monkeypatch.setattr(tr, "transcribe_beside", whisper)
+    orch = Orchestrator(Store(":memory:"), out_dir=str(tmp_path), ytdlp=Eng(), http=Eng())
+    job = orch.run(orch.add("https://x.com/v"), {"ensure_arabic": True, "burn": True}, cancel=stop)
+    assert job.state == JobState.CANCELED and job.error == "" and job.files == [str(video)]

@@ -33,8 +33,8 @@ def test_forced_language_is_passed_and_validated(tmp_path, monkeypatch):
         Path(cmd[cmd.index("-of") + 1] + ".srt").write_text(_SRT, encoding="utf-8")
         return subprocess.CompletedProcess(cmd, 0, "", "")
     monkeypatch.setattr(tr.shutil, "which", lambda b: "/bin/whisper-cli" if b == "whisper-cli" else None)
-    monkeypatch.setattr(burn, "_ffmpeg", lambda *a: 0)
-    monkeypatch.setattr(tr.subprocess, "run", fake_run)
+    monkeypatch.setattr(burn, "_ffmpeg", lambda *a, **k: 0)
+    monkeypatch.setattr(tr, "run_until", lambda cmd, cancel=None, **kw: fake_run(cmd))
     assert tr.whisper_cpp(tmp_path / "v.mp4", tmp_path, model=str(model), lang="ar")[1] == "ar"
     tr.whisper_cpp(tmp_path / "v.mp4", tmp_path, model=str(model), lang="-x;y")
     assert seen == ["ar", "auto"]
@@ -44,7 +44,7 @@ def test_beside_names_by_language_and_falls_back_to_whisperx(tmp_path, monkeypat
     media = tmp_path / "talk.mp4"
     media.write_bytes(b"\0")
 
-    def cpp(m, out, model=None, lang=None):
+    def cpp(m, out, model=None, lang=None, cancel=None):
         p = Path(out) / "whisper_out.srt"
         p.write_text(_SRT, encoding="utf-8")
         return p, "de"

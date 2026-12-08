@@ -181,7 +181,7 @@ def transform_file(path, *, normalize: bool = False) -> bool:
 
 
 def translate_file(src_path, out_path, from_lang: str, to_lang: str,
-                   engine: str | None = None) -> bool:
+                   engine: str | None = None, cancel=None) -> bool:
     """Translate an SRT (timing kept) with the hybrid engine: Claude when
     ANTHROPIC_API_KEY is set, else offline Argos (see core.translate).
     Machine quality — review before publishing. False (nothing written) on failure."""
@@ -189,7 +189,8 @@ def translate_file(src_path, out_path, from_lang: str, to_lang: str,
     cues = parse_srt(Path(src_path).read_text(encoding="utf-8", errors="replace"))
     if not cues:
         return False
-    texts, used = translate_texts([c.text for c in cues], from_lang, to_lang, prefer=engine)
+    texts, used = translate_texts([c.text for c in cues], from_lang, to_lang, prefer=engine,
+                                  cancel=cancel)
     if texts is None:
         return False
     Path(out_path).write_text(format_srt([Cue(c.start, c.end, t) for c, t in zip(cues, texts, strict=True)]),
