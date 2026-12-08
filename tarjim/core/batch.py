@@ -12,6 +12,36 @@ from ..store import Store
 from .orchestrator import Orchestrator
 
 
+def read_url_list(text: str) -> list[str]:
+    """URLs from a list file/box: one per line; blank lines and ``#`` comments skipped."""
+    return [s for s in (ln.strip() for ln in text.splitlines()) if s and not s.startswith("#")]
+
+
+def course_lectures(manifest) -> list[dict]:
+    """Lectures of a course manifest (vidsub format): a bare list, or a dict with
+    ``lectures`` (or ``items``). A string entry is a video URL; other entries are dropped."""
+    raw = manifest
+    if isinstance(manifest, dict):
+        raw = manifest.get("lectures") or manifest.get("items") or []
+    if not isinstance(raw, list):
+        return []
+    lectures = ({"video": lec} if isinstance(lec, str) else lec for lec in raw)
+    return [lec for lec in lectures if isinstance(lec, dict)]
+
+
+def lecture_url(lec: dict) -> str:
+    return str(lec.get("video") or lec.get("url") or "")
+
+
+def lecture_subs(lec: dict) -> list[str]:
+    """A lecture's external subtitles as ``LANG=URL`` specs (``subs``/``subtitles``:
+    a {lang: url} map or a list of specs)."""
+    subs = lec.get("subs") or lec.get("subtitles") or {}
+    if isinstance(subs, dict):
+        return [f"{k}={v}" for k, v in subs.items()]
+    return [str(s) for s in subs] if isinstance(subs, list) else []
+
+
 def _default_factory(store: Store, out_dir: str) -> Orchestrator:
     return Orchestrator(store, out_dir)
 

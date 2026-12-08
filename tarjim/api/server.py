@@ -29,6 +29,14 @@ from fastapi.responses import (
 
 from ..core import burn as burn_mod
 from ..core import subs as _subs
+from ..core.batch import (
+    course_lectures,
+    lecture_subs,
+    lecture_url,
+    number_prefix,
+    number_shared_names,
+    read_url_list,
+)
 from ..core.burn import make_style, pick_hwaccel
 from ..core.job import JobState
 from ..core.orchestrator import TRUTHY, Orchestrator, find_video, sub_lang_of
@@ -177,22 +185,15 @@ def _expand(kind: str, data: dict) -> list[tuple[str, dict]]:
         limit = _num(data, "limit", int, 1, _MAX_ITEMS)
         return [(u, {}) for u in urls[:limit or _MAX_ITEMS]]
     if kind == "batch":
-        lines = str(data.get("text") or "")[:200_000].splitlines()
-        urls = [x.strip() for x in lines if x.strip() and not x.strip().startswith("#")]
+        urls = read_url_list(str(data.get("text") or "")[:200_000])
         return [(u, {}) for u in list(dict.fromkeys(urls))[:_MAX_ITEMS]]
     if kind == "course":
-        raw = json.loads(str(data.get("text") or "")[:1_000_000])
-        lectures = raw if isinstance(raw, list) else (raw.get("lectures") or raw.get("items") or [])
         out = []
-        for lec in lectures[:_MAX_ITEMS] if isinstance(lectures, list) else []:
-            lec = {"video": lec} if isinstance(lec, str) else lec
-            if not isinstance(lec, dict):
-                continue
-            url = str(lec.get("video") or lec.get("url") or "")
-            subs = lec.get("subs") or lec.get("subtitles") or {}
-            sf = [f"{k}={v}" for k, v in (subs.items() if isinstance(subs, dict) else [])
-                  if _CODE.fullmatch(str(k)) and _HTTP.fullmatch(str(v))]
-            out.append((url, {"sub_file": sf, "burn": True} if sf else {}))
+        for lec in course_lectures(json.loads(str(data.get("text") or "")[:1_000_000]))[:_MAX_ITEMS]:
+            # web: only lang=http(s) URL pairs, never local paths
+            sf = [s for s in lecture_subs(lec) if _CODE.fullmatch(s.partition("=")[0])
+                  and _HTTP.fullmatch(s.partition("=")[2])]
+            out.append((lecture_url(lec), {"sub_file": sf, "burn": True} if sf else {}))
         return out
     raise ValueError(f"unknown job type: {kind}")
 
@@ -490,7 +491,6 @@ def create_app(out_dir: str = ".", token: str | None = None,
 
     async def _create_many(kind: str, data: dict) -> dict:
         """Queue every item of a playlist / batch / course with the shared options."""
-        from ..core.batch import number_prefix, number_shared_names
         try:   # playlist listing runs yt-dlp: keep it off the event loop
             items = await asyncio.to_thread(_expand, kind, data)
         except Exception as e:  # noqa: BLE001 (bad JSON / unsafe url / listing failed)

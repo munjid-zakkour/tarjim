@@ -16,6 +16,15 @@ import typer
 import typer.main
 
 from . import WEB_PORT, __version__
+from .core.batch import (
+    course_lectures,
+    download_many,
+    lecture_subs,
+    lecture_url,
+    number_prefix,
+    number_shared_names,
+    read_url_list,
+)
 from .core.burn import make_style, pick_hwaccel
 from .core.job import JobState
 from .core.orchestrator import Orchestrator
@@ -528,9 +537,7 @@ def batch(
     json_out: bool = typer.Option(False, "--json"),
 ):
     """Download every URL listed in a file, up to `--jobs` at a time (any `get` option works)."""
-    from .core.batch import download_many
-    urls = [ln.strip() for ln in Path(file).read_text(encoding="utf-8").splitlines()
-            if ln.strip() and not ln.strip().startswith("#")]
+    urls = read_url_list(Path(file).read_text(encoding="utf-8"))
     results = download_many(default_db_path(), out, urls, opts=_extra_opts(ctx), max_workers=jobs,
                             number_start=start_number if number else None)
     _summary("batch", results, len(urls), json_out)
@@ -549,7 +556,6 @@ def playlist(
     json_out: bool = typer.Option(False, "--json"),
 ):
     """Download every video in a playlist/channel, up to `--jobs` at a time (any `get` option works)."""
-    from .core.batch import download_many
     from .core.subscriptions import ytdlp_list_entries
     opts = _extra_opts(ctx)
     urls = [u for _, u in ytdlp_list_entries(url)]
@@ -625,8 +631,7 @@ def _course_opts(base: dict, lec: dict) -> dict:
     opts = {**base, **(lec.get("options") or {})}
     if lec.get("name") and not (lec.get("options") or {}).get("name"):
         opts["name"] = str(lec["name"])   # vidsub manifests name each lecture; beats a shared -n
-    subs = lec.get("subs") or lec.get("subtitles") or {}
-    sf = [f"{k}={v}" for k, v in subs.items()] if isinstance(subs, dict) else list(subs)
+    sf = lecture_subs(lec)
     if sf:
         opts["sub_file"] = sf
     opts["burn"] = bool(opts.get("burn") or sf or opts.get("whisper") or opts.get("translate"))
@@ -643,10 +648,9 @@ def course(
     json_out: bool = typer.Option(False, "--json"),
 ):
     """Download a course from a JSON manifest (video + external subtitles per lecture)."""
-    from .core.batch import number_prefix, number_shared_names
     data = json.loads(Path(file).read_text(encoding="utf-8"))
-    manifest = {"lectures": data} if isinstance(data, list) else data
-    lectures = manifest.get("lectures") or manifest.get("items") or []
+    manifest = data if isinstance(data, dict) else {}
+    lectures = course_lectures(data)
     if not lectures:
         typer.secho("✗ no lectures in manifest (expected a 'lectures' array)", fg="red", err=True)
         raise typer.Exit(2)
@@ -655,14 +659,13 @@ def course(
     store = _store()
     orch = Orchestrator(store, outdir)
     results = []
-    lectures = [{"video": lec} if isinstance(lec, str) else lec for lec in lectures]
     per = [_course_opts(base, lec) for lec in lectures]
     if number:
         for i, o in enumerate(per):
             o["name_prefix"] = number_prefix(i, start_number, len(lectures))
     number_shared_names(per, start_number)
     for lec, opts in zip(lectures, per, strict=True):
-        url = lec.get("video") or lec.get("url")
+        url = lecture_url(lec)
         if not url:
             results.append({"error": "lecture has no video URL"})
             continue
@@ -736,7 +739,6 @@ def schedule(
     import time as _time
     from datetime import datetime
 
-    from .core.batch import download_many
     from .core.schedule import parse_hhmm, seconds_until_start, within_window
     try:
         start_s, end_s = window.split("-")
@@ -750,8 +752,7 @@ def schedule(
         wait = seconds_until_start(now, start)
         typer.secho(f"waiting {wait // 3600}h{(wait % 3600) // 60:02d}m until {start_s}…", fg="yellow")
         _time.sleep(wait)
-    urls = [ln.strip() for ln in Path(file).read_text(encoding="utf-8").splitlines()
-            if ln.strip() and not ln.strip().startswith("#")]
+    urls = read_url_list(Path(file).read_text(encoding="utf-8"))
     results = download_many(default_db_path(), out, urls, opts=opts, max_workers=jobs)
     _summary("scheduled batch", results, len(urls), json_out)
 

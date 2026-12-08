@@ -8,7 +8,6 @@ from pathlib import Path
 import pytest
 from typer.testing import CliRunner
 
-import tarjim.core.batch as batch_mod
 import tarjim.core.burn as burn
 import tarjim.core.subscriptions as subs_mod
 from tarjim import cli
@@ -173,7 +172,7 @@ def test_number_prefix_width():
 def test_playlist_passes_get_options_and_numbering(monkeypatch):
     seen = {}
     monkeypatch.setattr(subs_mod, "ytdlp_list_entries", lambda url: [("1", "https://e.com/1")])
-    monkeypatch.setattr(batch_mod, "download_many", lambda db, out, urls, opts=None, max_workers=3,
+    monkeypatch.setattr(cli, "download_many", lambda db, out, urls, opts=None, max_workers=3,
                         number_start=None: seen.update(opts=opts, n=number_start) or [])
     monkeypatch.setattr(cli, "_store", lambda: _Settings())
     res = runner.invoke(cli.app, ["playlist", "https://e.com/pl", "--number", "--start-number", "5",
