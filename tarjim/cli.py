@@ -100,6 +100,8 @@ def _build_opts(p: dict, store: Store) -> dict:
         loudnorm=p.get("loudnorm"),
     )
     opts = {**_MODES.get(mode, {}), **{k: v for k, v in raw.items() if v}}
+    if p.get("auto_subs") is False:   # --no-auto-subs: an explicit off beats the default
+        opts["auto_subs"] = False
     if mode == "soft":   # soft means no burn, even if a subtitle source was given
         opts.pop("burn", None)
     if p.get("soft_langs"):   # per-track placement: these inside the video
@@ -169,7 +171,9 @@ def get(
                                           help="Only these languages go inside the video as selectable tracks, e.g. ar,en"),
     srt_langs: str | None = typer.Option(None, "--srt-langs",
                                          help="Which .srt files to keep next to the video: LANGS | all (default) | none"),
-    auto_subs: bool = typer.Option(False, "--auto-subs", help="Include auto-generated subs"),
+    auto_subs: bool | None = typer.Option(
+        None, "--auto-subs/--no-auto-subs",
+        help="Auto-generated subs when no uploaded ones (default: on, unless the languages are 'all')"),
     burn: bool = typer.Option(False, "--burn", help="Burn subtitles into the video (Arabic shaping)"),
     burn_lang: str | None = typer.Option(None, "--burn-lang", help="Language to burn (default: ar, else first)"),
     dual: str | None = typer.Option(None, "--dual", help="Merged bilingual track(s), e.g. ar+en or ar+en,ar+fr "

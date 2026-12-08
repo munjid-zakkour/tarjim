@@ -116,7 +116,7 @@ Every vidsub command and flag works in Tarjim (`tarjim URL` is short for `tarjim
 | `--dual ar+en,ar+fr` | same — merged bilingual track(s), selectable; with `hard` the first pair is burned |
 | `-l`, `-q`, `-j`, `-a`, `--hw`, `--direct`, `--clip`, `--crf`, `--max-size` | same |
 | `--font --font-size --font-size-top --primary-colour --outline-colour --outline --shadow --margin-v` | same |
-| `--auto-subs` / `--no-auto-subs` (make Arabic) | `--ensure-arabic` / `--no-ensure-arabic` (`--auto-subs` here = YouTube auto-captions) |
+| `--auto-subs` / `--no-auto-subs` (make Arabic) | `--ensure-arabic` / `--no-ensure-arabic` (`--auto-subs`/`--no-auto-subs` here = YouTube auto-captions: on by default, as vidsub always fetched them, except when the languages are `all`) |
 | `--profile`, `--preset` | `--preset` / `--profile` (built-ins incl. `coursera`; save your own with `--save-preset`) |
 | `--no-archive` | `--archive/--no-archive` (default: `tarjim config archive`) |
 | `--number --start-number --parallel` | on `playlist`, `batch`, `course` (which also take every `get` option) |
