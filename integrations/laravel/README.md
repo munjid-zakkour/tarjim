@@ -107,7 +107,8 @@ php integrations/laravel/tests/run.php                                   # Tarji
 TARJIM_REAL_BINARY=$(which tarjim) php integrations/laravel/tests/run.php # + ترجِم الحقيقي يقبل كل الخيارات
 ```
 يعمل أيضًا ضمن `pytest` (`tests/test_laravel_integration.py`) حين يتوفر PHP.
-النموذج والمورد والمهمة تحتاج تطبيق Laravel حقيقيًا ليُختبر عملها؛ هنا يُفحص نحوها (`php -l`) فقط.
+جُرّبت اللوحة يدويًا على **Laravel 13.45 + Filament 5.12.5**: النموذج، الإرسال التلقائي للطابور،
+مهمة حقيقية (وضع hard مع ترجمة عربية خارجية)، مسار الفشل وإعادة المحاولة، ونافذة الخطأ.
 
 ## ملاحظات تشغيلية
 

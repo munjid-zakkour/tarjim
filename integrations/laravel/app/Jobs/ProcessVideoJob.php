@@ -28,9 +28,21 @@ class ProcessVideoJob implements ShouldQueue
         $this->video->forceFill(['status' => VideoJob::STATUS_PROCESSING, 'error' => null])->save();
         $started = microtime(true);
 
-        $job   = $tarjim->get($this->video->url, $this->video->tarjimOptions());
+        try {
+            $job = $tarjim->get($this->video->url, $this->video->tarjimOptions());
+        } catch (Throwable $e) {
+            if ($this->attempts() < $this->tries) {   // the queue retries it: say so, not "processing"
+                $this->video->forceFill([
+                    'status' => VideoJob::STATUS_PENDING,
+                    'error'  => 'retrying after: ' . mb_substr($e->getMessage(), 0, 2000),
+                ])->save();
+            }
+            throw $e;
+        }
         $files = array_values(array_filter((array) ($job['files'] ?? []), 'is_string'));
-        $video = collect($files)->first(fn ($f) => preg_match('/\.(mp4|mkv|webm|mov|m4a|mp3|opus|flac)$/i', $f));
+        // The main output: the burned copy when there is one (hard/both), else the download.
+        $video = collect($files)->first(fn ($f) => str_ends_with($f, '.burned.mp4'))
+            ?? collect($files)->first(fn ($f) => preg_match('/\.(mp4|mkv|webm|mov|m4a|mp3|opus|flac)$/i', $f));
 
         $this->video->forceFill([
             'status'           => VideoJob::STATUS_DONE,

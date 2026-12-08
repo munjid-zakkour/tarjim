@@ -74,7 +74,7 @@ class VideoJobResource extends Resource
                     Textarea::make('url')
                         ->label('Video URL')
                         ->required()
-                        ->url()
+                        ->rules(['url:http,https'])   // Textarea has no ->url()
                         ->rows(2)
                         ->columnSpanFull()
                         ->helperText('Signed links (Coursera/CloudFront) expire quickly — they are queued as soon as you save.'),
@@ -161,7 +161,7 @@ class VideoJobResource extends Resource
             ->columns([
                 TextColumn::make('title')
                     ->label('Name')
-                    ->placeholder('(video title)')
+                    ->default('(video title)')   // not placeholder(): that hides the URL line
                     ->description(fn (VideoJob $r) => str($r->url)->limit(60))
                     ->searchable()
                     ->wrap(),
