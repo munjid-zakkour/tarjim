@@ -166,8 +166,8 @@ the fallback when whisper.cpp is missing, and is still used for `transcribe --di
 
 Download from the release page: **macOS** `Tarjim-<version>-macos-arm64.dmg` (Apple Silicon) or
 `…-macos-x86_64.dmg` (Intel), **Windows** `Tarjim-<version>-windows-x64-setup.exe`, **Linux**
-`Tarjim-<version>-linux-x86_64.tar.gz`. They include ffmpeg (with libass for Arabic burning) and
-yt-dlp, so there is nothing else to install.
+`Tarjim-<version>-linux-x86_64.tar.gz`. They include ffmpeg (with libass for Arabic burning),
+yt-dlp and the offline **Argos** translator, so there is nothing else to install.
 
 - Double-click **Tarjim**: the web UI opens in your browser and saves to `~/Downloads/Tarjim`.
   Double-clicking again while it runs just reopens the page. Stop it with **Quit** in the page.
@@ -175,9 +175,12 @@ yt-dlp, so there is nothing else to install.
   yt-dlp updates itself once a day (`tarjim config ytdlp_autoupdate off` to disable).
 - The CLI is inside too, for example `/Applications/Tarjim.app/Contents/MacOS/Tarjim get URL`.
   The terminal UI and Whisper models are not bundled; use `pip install tarjim` for the TUI.
+- Translation works offline with no key: Argos downloads each language pair's model (~100 MB)
+  the first time it is needed. With `ANTHROPIC_API_KEY` set, Claude is used instead.
 - Builds are not code-signed yet. On macOS, right-click → **Open** the first time. On Windows,
   SmartScreen → **More info → Run anyway**.
-- Build them yourself: `pip install ".[web]" pyinstaller && python packaging/build.py`.
+- Build them yourself: `pip install ".[web]" pyinstaller && python packaging/build.py`
+  (for offline translation, install Argos first as in `.github/workflows/installers.yml`).
   Third-party licenses are in [packaging/THIRD_PARTY.md](packaging/THIRD_PARTY.md).
 
 ## Browser extension

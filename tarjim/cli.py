@@ -1022,6 +1022,11 @@ def selftest(
     step("soft tracks (ar + ar+en, selectable)",
          burn_mod.mux_subs(soft, [("ar", ar), ("ar+en", merged)]) and streams(soft, "s") == 2)
     step("style card", burn_mod.render_style_card(work / "card.png", dual=True))
+    import importlib.util
+
+    from .core import translate as tr_mod
+    if getattr(sys, "frozen", False) or importlib.util.find_spec("argostranslate"):
+        step("offline translation engine (Argos) loads", tr_mod.import_argos() is not None)
     hw = burn_mod.detect_hwaccel()
     typer.echo(f"  · hardware encoder: {hw or 'none (software x264)'}")
     passed = sum(ok for _, ok in results)
