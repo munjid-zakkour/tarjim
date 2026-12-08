@@ -67,6 +67,18 @@ def test_pause_and_resume_a_queued_job(tmp_path, monkeypatch):
     assert _jobs(c)["https://x.com/b"]["waiting"]          # back in line
 
 
+def test_resume_only_what_pause_held(tmp_path, monkeypatch):
+    """Resuming an unknown or never-paused job is refused: it must not take a slot."""
+    c, _ = _client(tmp_path, monkeypatch, cap=1)
+    for jid in ("nope", "../x"):
+        assert c.post(f"/api/jobs/{jid}/resume", headers=H).status_code in (404, 409)
+    aid = _add(c, "https://x.com/a")                       # running
+    assert c.post(f"/api/jobs/{aid}/resume", headers=H).status_code == 409
+    bid = _add(c, "https://x.com/b")
+    assert _jobs(c)["https://x.com/b"]["pos"] == 1         # the slot is still a's, b waits first
+    assert bid
+
+
 def test_pause_then_resume_a_running_job_finishes_it(tmp_path, monkeypatch):
     """Real worker threads: pausing stops the download (held as queued), and resuming
     runs it again to completion: the pause's stop signal must not cancel the new run."""
