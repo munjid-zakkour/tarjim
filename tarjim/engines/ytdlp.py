@@ -118,14 +118,17 @@ class YtDlpEngine:
         if opts.get("live"):
             flags.append("--live-from-start")
 
-        # Hardware encoding + loudness normalization (EBU R128) via recode.
+        # Loudness normalization (EBU R128) needs a recode; --hw picks the video encoder
+        # only for a recode you asked for (--recode / loudnorm). On its own --hw means the
+        # subtitle burn's encoder (as in vidsub) and must not re-encode every download.
         conv: list[str] = []
         hw = str(opts.get("hwaccel") or "").lower()
-        if hw == "auto":
-            from ..core.burn import detect_hwaccel
-            hw = detect_hwaccel()
-        if hw and hw != "cpu":
-            conv += ["-c:v", _HWENC.get(hw, hw)]
+        if hw and (opts.get("recode_video") or opts.get("loudnorm")):
+            if hw == "auto":
+                from ..core.burn import detect_hwaccel
+                hw = detect_hwaccel()
+            if hw and hw != "cpu":
+                conv += ["-c:v", _HWENC.get(hw, hw)]
         if opts.get("loudnorm"):
             conv += ["-af", "loudnorm"]
         if conv:

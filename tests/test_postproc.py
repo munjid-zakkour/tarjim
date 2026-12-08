@@ -25,7 +25,9 @@ def test_live_from_start():
 
 
 def test_hwaccel_videotoolbox():
-    a = _argv({"hwaccel": "videotoolbox"})
+    a = _argv({"hwaccel": "videotoolbox"})          # --hw alone: the burn's encoder only,
+    assert "--recode-video" not in a and "--postprocessor-args" not in a   # no recode
+    a = _argv({"hwaccel": "videotoolbox", "recode_video": "mp4"})
     assert a[a.index("--recode-video") + 1] == "mp4"
     assert _ppa(a) == "VideoConvertor:-c:v h264_videotoolbox"
 
