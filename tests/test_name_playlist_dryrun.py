@@ -8,7 +8,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from typer.testing import CliRunner  # noqa: E402
 
-import tarjim.core.subscriptions as subs_mod  # noqa: E402
+import tarjim.core.ytdlp_info as ytdlp_info  # noqa: E402
 from tarjim import cli  # noqa: E402
 from tarjim.engines.ytdlp import YtDlpEngine  # noqa: E402
 from tarjim.security import sanitize_filename  # noqa: E402
@@ -45,7 +45,7 @@ def test_get_dry_run_prints_command_without_downloading(monkeypatch):
 
 def test_playlist_reverse_then_limit_and_burn(monkeypatch):
     entries = [("1", "https://e.com/a"), ("2", "https://e.com/b"), ("3", "https://e.com/c")]
-    monkeypatch.setattr(subs_mod, "ytdlp_list_entries", lambda _u: entries)
+    monkeypatch.setattr(ytdlp_info, "ytdlp_list_entries", lambda _u: entries)
     captured: dict = {}
 
     def fake_dl(_db, _out, urls, opts=None, max_workers=3, number_start=None):
