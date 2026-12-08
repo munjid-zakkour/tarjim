@@ -156,6 +156,25 @@ an 8 s clip took 9 s with ~1 s of CPU, against 56 s and 213 s of CPU on the CPU 
 the fallback when whisper.cpp is missing, and is still used for `transcribe --diarize`.
 `tarjim doctor` shows which one is active.
 
+## Browser extension
+
+Send the page you're on (or any link, via right-click) to Tarjim without copying URLs.
+Works in Chrome, Edge, Brave and Firefox:
+
+```bash
+tarjim extension -o ~/tarjim-extension   # copy it out of the package (+ --zip for Firefox)
+tarjim web                               # listens on 127.0.0.1:8765 — the extension's default
+```
+
+Chrome/Edge/Brave: `chrome://extensions` → Developer mode → **Load unpacked** → the folder.
+Firefox: `about:debugging#/runtime/this-firefox` → **Load Temporary Add-on** → `manifest.json`.
+
+The extension opens `http://127.0.0.1:8765/#add=<link>`, and the page only **fills in** the link.
+You still press Download, because any website could link to that address. It needs just
+`activeTab`, `contextMenus` and `storage`. It cannot read pages, has no host permissions, and only
+talks to a loopback address. A red `!` badge means `tarjim web` isn't running. If port 8765 is
+busy, set the printed address in the extension's settings.
+
 ## Documentation
 
 - [User guide](docs/USER_GUIDE.md) · [Architecture](docs/ARCHITECTURE.md) · [How it was built](docs/HOW_IT_WAS_BUILT.md)

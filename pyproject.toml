@@ -44,7 +44,7 @@ path = "tarjim/__init__.py"
 
 [tool.hatch.build.targets.wheel]
 packages = ["tarjim"]
-artifacts = ["tarjim/assets/fonts/*"]   # ship the bundled Amiri font + its OFL
+artifacts = ["tarjim/assets/fonts/*", "tarjim/assets/extension/**"]   # bundled font + browser extension
 
 [tool.hatch.build.targets.sdist]
 include = ["tarjim", "tests", "README.md", "LICENSE", "docs/ARCHITECTURE.md"]

@@ -464,6 +464,21 @@ $('go').onclick = async ()=>{
   tick();
 };
 $('url').addEventListener('keydown', e=>{ if(e.key==='Enter') $('go').click(); });
+// a link sent by the browser extension (#add=URL): fill the box only. Any website could
+// link here, so nothing starts until the user presses Download / Probe.
+function fromExtension(){
+  const m = location.hash.match(/^#add=(.+)$/);
+  if(!m) return;
+  history.replaceState(null, '', location.pathname + location.search);
+  let u = '';
+  try{ u = decodeURIComponent(m[1]); }catch(e){ return; }
+  if(u.length > 2048 || !/^https?:\/\/\S+$/i.test(u)) return;
+  $('kind').value = 'single'; syncKind();
+  $('url').value = u;
+  $('url').focus(); $('url').select();
+}
+fromExtension();
+window.addEventListener('hashchange', fromExtension);   // a second link into an open tab
 
 // probe the pasted URL for the qualities it actually offers, then fill the picker
 $('probe').onclick = async ()=>{
