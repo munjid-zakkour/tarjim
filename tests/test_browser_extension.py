@@ -74,6 +74,7 @@ def test_extension_command_copies_and_guards(tmp_path):
 def test_web_prefers_extension_port(monkeypatch):
     s = socket.socket()
     s.bind(("127.0.0.1", 0))
+    s.listen()                                               # really in use by a server
     busy = s.getsockname()[1]
     monkeypatch.setattr(cli, "WEB_PORT", busy)
     try:

@@ -6,6 +6,7 @@ Commands: get · batch · list · rm · resume · subs · config · doctor · we
 from __future__ import annotations
 
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -446,6 +447,8 @@ def _pick_port(host: str) -> int:
     import socket
     for want in (WEB_PORT, 0):
         s = socket.socket()
+        if os.name != "nt":   # bind like uvicorn does, so lingering connections don't read as "busy"
+            s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         try:
             s.bind((host, want))
             return s.getsockname()[1]
@@ -520,7 +523,8 @@ def web(
     typer.echo("  (token required · strict CSP · Ctrl+C to stop)")
     if not no_open and _is_local(host):
         threading.Timer(0.7, lambda: webbrowser.open(url)).start()
-    uvicorn.run(application, host=host, port=port, log_level="warning")
+    # Open pages keep a live-updates stream; don't let them hold Ctrl+C hostage.
+    uvicorn.run(application, host=host, port=port, log_level="warning", timeout_graceful_shutdown=2)
 
 
 @app.command(context_settings=_PASS)
