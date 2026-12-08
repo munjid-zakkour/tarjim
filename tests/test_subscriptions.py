@@ -62,6 +62,25 @@ def test_check_download_queues_jobs():
         assert len(jobs) == 1 and jobs[0].state.value == "completed"
 
 
+def test_failed_download_is_retried_next_check():
+    results = [EngineResult(ok=False, error="network"), EngineResult(ok=True, files=["/x/f.mp4"])]
+
+    class FakeEng:
+        name = "fake"
+
+        def download(self, *a, **k):
+            return results.pop(0)
+
+    with Store(":memory:") as st:
+        orch = Orchestrator(st, ".", ytdlp=FakeEng(), http=FakeEng())
+        mgr = SubscriptionManager(st, orch, lister=lambda u: [("a", "https://v/a")])
+        sub = mgr.add("https://ch/feed")
+        assert mgr.check(sub, download=True) == ["https://v/a"]    # failed: not archived
+        assert mgr.check(sub, download=True) == ["https://v/a"]    # so it's tried again
+        assert mgr.check(sub, download=True) == []                 # done now
+        assert [j.state.value for j in st.list()].count("completed") == 1
+
+
 def _run():
     fns = [v for k, v in sorted(globals().items()) if k.startswith("test_") and callable(v)]
     bad = 0
