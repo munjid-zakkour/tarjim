@@ -74,7 +74,7 @@ class YtDlpEngine:
         burn = opts.get("burn")
         # _self_mux: Tarjim post-processes the subtitles (clean/translate/dual...) and
         # muxes them itself, so yt-dlp only writes the SRT sidecars.
-        srt = burn or opts.get("ensure_arabic") or opts.get("_self_mux")
+        srt = burn or opts.get("ensure_arabic") or opts.get("gen_langs") or opts.get("_self_mux")
         if opts.get("subtitles") or opts.get("embed_subs") or opts.get("sub_langs") or srt:
             default_langs = "ar.*,en.*" if srt else "all"
             flags += ["--sub-langs", str(opts.get("sub_langs") or default_langs)]

@@ -144,6 +144,15 @@ _AR_PUNCT = ((re.compile(r"(?<!\d),|,(?!\d)"), "\u060c"), (re.compile(";"), "\u0
 _SPACE_BEFORE = re.compile("[ \t]+([\u060c\u061b\u061f.!:])")
 
 
+def arabic_punctuation(line: str) -> str:
+    """، ؛ ؟ on a line containing Arabic (not commas inside numbers), no space before them."""
+    if not _HAS_AR.search(line):
+        return line
+    for rx, ar in _AR_PUNCT:
+        line = rx.sub(ar, line)
+    return re.sub(r"[ \t]{2,}", " ", _SPACE_BEFORE.sub(r"\1", line)).strip()
+
+
 def normalize_arabic(text: str) -> str:
     """Display normalization: drop tashkeel/tatweel, unify the hamza-alef forms and,
     on lines that contain Arabic, use Arabic punctuation (، ؛ ؟) without a space before it.
@@ -153,11 +162,7 @@ def normalize_arabic(text: str) -> str:
     """
     out = []
     for line in _HARAKAT.sub("", text).translate(_ALEF).split("\n"):
-        if _HAS_AR.search(line):
-            for rx, ar in _AR_PUNCT:
-                line = rx.sub(ar, line)
-            line = re.sub(r"[ \t]{2,}", " ", _SPACE_BEFORE.sub(r"\1", line)).strip()
-        out.append(line)
+        out.append(arabic_punctuation(line))
     return "\n".join(out)
 
 
@@ -175,32 +180,18 @@ def transform_file(path, *, normalize: bool = False) -> bool:
     return True
 
 
-def translate_file(src_path, out_path, from_lang: str, to_lang: str) -> bool:
-    """Translate an SRT offline with argostranslate (optional dependency).
-
-    Machine quality — review before publishing. Returns False (no-op) when
-    argostranslate or the language pair is unavailable.
-    """
-    try:
-        import argostranslate.translate as at
-    except Exception:  # noqa: BLE001 (optional dependency not installed)
-        return False
-    try:
-        tr = at.get_translation_from_codes(from_lang, to_lang)
-    except Exception:  # noqa: BLE001 (language pair model not downloaded)
-        return False
+def translate_file(src_path, out_path, from_lang: str, to_lang: str,
+                   engine: str | None = None) -> bool:
+    """Translate an SRT (timing kept) with the hybrid engine: Claude when
+    ANTHROPIC_API_KEY is set, else offline Argos (see core.translate).
+    Machine quality — review before publishing. False (nothing written) on failure."""
+    from .translate import translate_texts
     cues = parse_srt(Path(src_path).read_text(encoding="utf-8", errors="replace"))
     if not cues:
         return False
-    out: list[Cue] = []
-    try:
-        for c in cues:
-            try:
-                t = to_western_digits(tr.translate(c.text.replace("\n", " ")))
-            except Exception:  # noqa: BLE001 (keep original on a per-cue failure)
-                t = c.text
-            out.append(Cue(c.start, c.end, t))
-    except SystemExit:  # argos' spaCy auto-download shells out to pip and sys.exit()s on failure
+    texts, used = translate_texts([c.text for c in cues], from_lang, to_lang, prefer=engine)
+    if texts is None:
         return False
-    Path(out_path).write_text(format_srt(out), encoding="utf-8")
+    Path(out_path).write_text(format_srt([Cue(c.start, c.end, t) for c, t in zip(cues, texts, strict=True)]),
+                              encoding="utf-8")
     return True

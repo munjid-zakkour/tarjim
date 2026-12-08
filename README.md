@@ -96,6 +96,7 @@ tarjim get "URL" --audio                 # audio only
 tarjim get "URL" --burn                  # burn Arabic subtitles in (correct ass shaping)
 tarjim get "URL" --dual-burn ar+en       # burn two languages (Arabic bottom, English top)
 tarjim get "URL" --ensure-arabic         # no Arabic subtitles? translate captions, else Whisper + translate
+tarjim get "URL" --gen-langs fr,tr       # ...and also French + Turkish (Claude if ANTHROPIC_API_KEY, else Argos)
 tarjim config ensure_arabic on           # ...make that the default (--no-ensure-arabic skips it once)
 tarjim playlist "URL" --limit 10         # download a whole playlist/channel (first 10)
 tarjim get "URL" --dry-run               # print the download command without running it
@@ -124,20 +125,31 @@ Every vidsub command and flag works in Tarjim (`tarjim URL` is short for `tarjim
 | `subs URL` (subtitles only) | `tarjim preview` / the Web UI subtitle editor (`tarjim subs` = subscriptions) |
 | config file defaults | `tarjim config` (`notify`, `archive`, `default_preset`, `ensure_arabic`) |
 
-### Auto Arabic subtitles
+### Generate subtitles (Arabic, then any language)
 
 `--ensure-arabic` (or the *Auto Arabic subtitles* checkbox in the Web UI, which starts from the
-`tarjim config ensure_arabic` default) guarantees a `NAME.ar.srt` next to each downloaded video:
+`tarjim config ensure_arabic` default) guarantees a `NAME.ar.srt` next to each downloaded video;
+`--gen-langs fr,tr` (Web UI: *Also generate*) does the same for any other languages. Both are
+optional and off by default.
 
-1. an Arabic track already exists → nothing to do;
-2. captions in another language exist (English preferred) → translated offline to Arabic;
-3. no captions → transcribed locally with `whisper-cli -l auto`; Arabic speech is kept as is,
-   anything else is translated, and the original-language `.srt` is kept too.
+1. the language already exists → nothing to do;
+2. captions in another language exist (English preferred) → translated, timing kept;
+3. no captions → transcribed locally with `whisper-cli -l auto` (the original-language `.srt` is
+   kept too), then translated.
 
-Needs `whisper-cli` (`brew install whisper-cpp`) with `~/models/ggml-large-v3.bin` (or pass a
-`.bin` path via `--whisper-model`), and `pip install "tarjim[translate]"` plus the argos
-`<lang>→ar` model. If any piece is missing the download still succeeds, with a warning and no
-Arabic track. Output is machine quality — review before publishing.
+**Translation is hybrid.** With `ANTHROPIC_API_KEY` set and `pip install "tarjim[ai]"`, Claude
+translates in numbered batches with context (model `claude-opus-5-5`; override with
+`TARJIM_CLAUDE_MODEL`; server-side fallbacks are enabled so a busy or refused request is retried
+on a fallback model). Every batch must return every cue exactly once or it is retried in smaller
+pieces; whatever still fails goes to offline **Argos** (`pip install "tarjim[translate]"`, models
+installed on first use). Without a key, Argos does everything, fully offline. Set
+`TARJIM_TRANSLATOR=argos` to never send text to the API. If a cue can't be translated, no file is
+written (never half-translated) and the download still succeeds with a warning. Output uses Western
+digits and, for Arabic, Arabic punctuation; `tarjim doctor` shows which engine is active. Machine
+translation — review before publishing.
+
+Speech-to-text needs `whisper-cli` (`brew install whisper-cpp`) with `~/models/ggml-large-v3.bin`
+(or a `.bin` path via `--whisper-model`).
 
 ## Documentation
 

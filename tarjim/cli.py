@@ -52,6 +52,8 @@ def _sub_style(font=None, size=None, color=None, outline=None, margin=None,
     return style
 
 
+_LANG_CODE = re.compile(r"[A-Za-z]{2,3}")   # ISO 639-1/-3, used in sidecar file names
+
 _MODES = {  # vidsub's -m/--mode -> Tarjim options
     "soft": {"subtitles": True, "embed_subs": True},            # selectable track(s)
     "hard": {"burn": True},                                     # burned into the frame
@@ -102,6 +104,11 @@ def _build_opts(p: dict, store: Store) -> dict:
     srt = (p.get("srt_langs") or "all").strip().lower()
     if srt != "all":          # the other sidecars are removed after muxing/burning
         opts["file_langs"] = [] if srt == "none" else [x for x in srt.split(",") if x.strip()]
+    if p.get("gen_langs"):
+        bad = [x for x in p["gen_langs"].split(",") if x.strip() and not _LANG_CODE.fullmatch(x.strip())]
+        if bad:
+            raise typer.BadParameter(f"not a language code: {', '.join(bad)}", param_hint="--gen-langs")
+        opts["gen_langs"] = ",".join(x.strip().lower() for x in p["gen_langs"].split(",") if x.strip())
     if p.get("ensure_arabic") is not None:  # keep an explicit off (unset -> the config default)
         opts["ensure_arabic"] = p["ensure_arabic"]
     archive = p.get("archive")
@@ -185,6 +192,10 @@ def get(
         None, "--ensure-arabic/--no-ensure-arabic",
         help="Make sure an Arabic .srt exists: translate captions offline, else Whisper "
              "(default: `tarjim config ensure_arabic`)"),
+    gen_langs: str | None = typer.Option(
+        None, "--gen-langs",
+        help="Also generate subtitles in these languages, e.g. fr,tr (Claude if "
+             "ANTHROPIC_API_KEY is set, else offline Argos; Whisper when the video has none)"),
     whisper: bool = typer.Option(False, "--whisper", help="If no subtitles exist, generate them locally then burn"),
     whisper_lang: str | None = typer.Option(None, "--whisper-lang", help="Whisper language (default ar)"),
     whisper_model: str | None = typer.Option(None, "--whisper-model", help="Whisper model (default base)"),
@@ -399,6 +410,20 @@ def doctor():
         mark = typer.style("✓", fg="green") if shown else typer.style("–", fg="yellow")
         label = ", ".join(shown[:4]) if shown else "none found — burned Arabic may show □□□"
         typer.echo(f"  {mark} Arabic fonts: {label}")
+    # Subtitle generation (optional): translation engine + local speech-to-text.
+    import importlib.util as _iu
+
+    from .core import translate as _tr
+    if _tr.claude_ready():
+        line, good = f"Claude ({_tr.MODEL}) — Argos is the fallback", True
+    elif _iu.find_spec("argostranslate"):
+        line, good = "Argos (offline); set ANTHROPIC_API_KEY + pip install 'tarjim[ai]' for Claude", True
+    else:
+        line, good = "none — pip install 'tarjim[translate]' or 'tarjim[ai]' + ANTHROPIC_API_KEY", False
+    typer.echo(f"  {typer.style('✓', fg='green') if good else typer.style('–', fg='yellow')} translation: {line}")
+    stt = shutil.which("whisper-cli") or shutil.which("whisperx")
+    mark = typer.style("✓", fg="green") if stt else typer.style("–", fg="yellow")
+    typer.echo(f"  {mark} speech-to-text: {Path(stt).name if stt else 'none (brew install whisper-cpp)'}")
     typer.echo(f"\n  tarjim {__version__}")
     raise typer.Exit(0 if ok else 1)
 

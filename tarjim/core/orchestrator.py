@@ -55,7 +55,8 @@ def _western_sidecars(files: list[str]) -> None:
 # Options that change subtitle content/tracks after download: with --embed-subs
 # Tarjim then muxes the processed tracks itself instead of letting yt-dlp embed raw ones.
 _SUB_PROCESSING = ("burn", "clean_subs", "sub_offset", "ar_normalize", "translate",
-                   "sub_file", "dual", "whisper", "auto_burn", "ensure_arabic")
+                   "sub_file", "dual", "whisper", "auto_burn", "ensure_arabic",
+                   "gen_langs")
 
 
 def needs_self_mux(opts: dict) -> bool:
@@ -204,14 +205,14 @@ class Orchestrator:
             job.transition(JobState.POSTPROCESSING)
             self.store.save(job)
             _western_sidecars(res.files)
-            if opts.get("ensure_arabic") and not opts.get("audio_only"):
+            if (opts.get("ensure_arabic") or opts.get("gen_langs")) and not opts.get("audio_only"):
                 try:
-                    added, warning = self._ensure_arabic(res.files, opts)
+                    added, warning = self._generate(res.files, opts)
                     job.files = job.files + added
                     if warning:
                         job.error = warning
                 except Exception as e:  # noqa: BLE001 (best-effort: never fail the download)
-                    job.error = f"no Arabic subtitles: {e}"
+                    job.error = f"no subtitles generated: {e}"
             if (opts.get("burn") or opts.get("_self_mux") or opts.get("auto_burn")
                     or opts.get("dual")):
                 try:
@@ -219,7 +220,7 @@ class Orchestrator:
                     job.files = job.files + added + ([burned] if burned else [])
                 except Exception as e:  # noqa: BLE001 (best-effort post-processing)
                     job.error = f"subtitles failed: {e}"
-            _western_sidecars(job.files)   # incl. Arabic made by --ensure-arabic
+            _western_sidecars(job.files)   # incl. generated tracks
             if opts.get("file_langs") is not None:
                 job.files = _drop_sidecars(job.files, opts["file_langs"])
             self.store.save(job)
@@ -235,26 +236,32 @@ class Orchestrator:
             self.store.save(job)
         return job
 
-    def _ensure_arabic(self, files: list[str], opts: dict) -> tuple[list[str], str]:
-        """Make sure an Arabic .srt sits next to the video, cheapest path first:
-        Arabic already there -> nothing; other captions -> translate offline;
-        none -> Whisper (auto-detect), translating unless the speech is Arabic
-        (the original-language transcript is kept too). Returns (new files, warning)."""
+    def _generate(self, files: list[str], opts: dict) -> tuple[list[str], str]:
+        """Generate missing subtitles next to the video: Arabic (``ensure_arabic``) and
+        any ``gen_langs``. Cheapest path first: a language already there -> nothing;
+        other captions -> translate (Claude when ANTHROPIC_API_KEY is set, else offline
+        Argos); no captions at all -> local Whisper (auto-detect), whose
+        original-language transcript is kept too. Returns (new files, warning)."""
         import shutil
         import tempfile
 
         from . import subs as subs_mod
         from . import transcribe
+        from .translate import base_lang
 
+        wanted = {x for x in _langs(opts.get("gen_langs")) if re.fullmatch(r"[a-z]{2,3}", x)}
+        targets = (["ar"] if opts.get("ensure_arabic") else []) + sorted(wanted - {"ar"})
         video = _find_video(files)
-        if not video:
+        if not video or not targets:
             return [], ""
         by_lang = _sidecars(video)
-        if "ar" in by_lang:
+        have = {base_lang(k) for k in by_lang}
+        todo = [t for t in dict.fromkeys(base_lang(t) for t in targets) if t not in have]
+        if not todo:
             return [], ""
         added: list[str] = []
-        if by_lang:
-            src_lang = "en" if "en" in by_lang else next(iter(by_lang))
+        if by_lang:  # English first (best-supported pair), else the first available
+            src_lang = next((k for k in by_lang if base_lang(k) == "en"), next(iter(by_lang)))
             src = by_lang[src_lang]
         else:
             m = opts.get("whisper_model")  # a ggml .bin path overrides the default model
@@ -265,18 +272,27 @@ class Orchestrator:
                 src = video.with_name(f"{video.stem}.{src_lang}.srt")
                 shutil.move(str(srt), src)
             except RuntimeError as e:
-                return [], f"no Arabic subtitles: {e}"
+                return [], f"no subtitles generated: {e}"
             finally:
                 shutil.rmtree(scratch, ignore_errors=True)
             added.append(str(src))
-            if src_lang == "ar":
-                return added, ""
-        ar = video.with_name(f"{video.stem}.ar.srt")
         frm = src_lang if src_lang != "und" else "en"
-        if subs_mod.translate_file(src, ar, frm, "ar"):
-            return [str(ar)] + added, ""
-        return added, (f"no Arabic subtitles: offline translation {frm}→ar unavailable — "
-                       f"pip install 'tarjim[translate]' and install the argos {frm}→ar model")
+        made, failed = [], []
+        for tgt in todo:
+            if base_lang(frm) == tgt:
+                continue
+            out = video.with_name(f"{video.stem}.{tgt}.srt")
+            if subs_mod.translate_file(src, out, frm, tgt):
+                made.append(str(out))
+            else:
+                failed.append(tgt)
+        added = made + added                      # generated tracks first (Arabic leading)
+        warning = ""
+        if failed:
+            warning = (f"no {', '.join(failed)} subtitles: translation {frm}→{', '.join(failed)} "
+                       "unavailable — set ANTHROPIC_API_KEY (pip install 'tarjim[ai]') or "
+                       "pip install 'tarjim[translate]' for offline Argos models")
+        return added, warning
 
     def _tracks(self, video: Path, opts: dict, scratch: str) -> tuple[dict[str, Path], bool, list[str]]:
         """Subtitle tracks for ``video`` by language, ready to mux or burn (Arabic first).

@@ -153,6 +153,9 @@ def render_index(token: str, ensure_arabic: bool = False) -> str:
         </select>
       </label>
       <label><input id="ar" type="checkbox"{checked}> ترجمة عربية تلقائية · Auto Arabic subtitles</label>
+      <label class="sel">توليد لغات أخرى · Also generate
+        <input id="genl" type="text" maxlength="40" placeholder="fr,tr" dir="ltr" autocomplete="off">
+      </label>
       <label><input id="embed" type="checkbox"> تضمين الترجمة كمسار · Embed subtitle track</label>
       <label><input id="audio" type="checkbox"> صوت فقط · Audio only</label>
       <label><input id="thumb" type="checkbox"> الصورة المصغّرة · Thumbnail</label>
@@ -279,6 +282,7 @@ async function tick(){ try{ const d = await jget('/api/jobs'); render(d.jobs||[]
 function collectOpts(url){
   const o = {url};
   o.ensure_arabic = $('ar').checked;
+  if ($('genl').value.trim()) o.gen_langs = $('genl').value.trim();
   const bs = $('burnsel').value;          // '' none · 'ar'/'en' one · 'ar+en' both
   if(bs === 'ar+en') o.dual_burn = true;
   else if(bs){ o.burn = true; o.burn_lang = bs; }
