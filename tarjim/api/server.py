@@ -503,7 +503,7 @@ def create_app(out_dir: str = ".", token: str | None = None,
 
     async def _create_many(kind: str, data: dict) -> dict:
         """Queue every item of a playlist / batch / course with the shared options."""
-        from ..core.batch import number_prefix
+        from ..core.batch import number_prefix, number_shared_names
         try:   # playlist listing runs yt-dlp: keep it off the event loop
             items = await asyncio.to_thread(_expand, kind, data)
         except Exception as e:  # noqa: BLE001 (bad JSON / unsafe url / listing failed)
@@ -525,6 +525,7 @@ def create_app(out_dir: str = ".", token: str | None = None,
                 if data.get("number"):
                     opts["name_prefix"] = number_prefix(i, 1 if start is None else start, len(items))
                 made.append((job, opts))
+        number_shared_names([o for _, o in made], 1 if start is None else start)
         for job, opts in made:
             _enqueue(job, opts)
         return {"queued": len(made), "errors": errors}

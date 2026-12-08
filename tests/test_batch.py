@@ -55,3 +55,27 @@ def test_bad_url_reported_not_raised(tmp_path):
     res = download_many(str(tmp_path / "t.db"), str(tmp_path), ["-evil", "ftp://x/y"],
                         max_workers=2, orch_factory=fac)
     assert len(res) == 2 and all(r.get("error") for r in res)
+
+
+def test_shared_name_is_numbered_per_item(tmp_path):
+    """-n on several URLs: each item gets its position, instead of all writing one file."""
+    from tarjim.core.batch import number_shared_names
+    seen = []
+
+    class Eng:
+        name = "fake"
+
+        def download(self, url, out_dir, opts, **k):
+            seen.append((opts.get("name_prefix"), opts.get("name")))
+            return EngineResult(ok=True, files=[])
+
+    def fac(st, out):
+        return Orchestrator(st, out, ytdlp=Eng(), http=Eng())
+
+    download_many(str(tmp_path / "t.db"), str(tmp_path), ["https://v/a", "https://v/b"],
+                  opts={"name": "درس"}, max_workers=1, orch_factory=fac)
+    assert sorted(seen) == [("01 - ", "درس"), ("02 - ", "درس")]
+
+    assert number_shared_names([{"name": "a"}, {"name": "b"}, {}]) == [{"name": "a"}, {"name": "b"}, {}]
+    got = number_shared_names([{"name": "x", "name_prefix": "07 - "}, {"name": "x"}], start=5)
+    assert [o["name_prefix"] for o in got] == ["07 - ", "06 - "]       # an explicit prefix stays

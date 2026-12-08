@@ -642,8 +642,8 @@ def captions(
 def _course_opts(base: dict, lec: dict) -> dict:
     """Merge manifest + per-lecture options and turn a subs map into --sub-file specs."""
     opts = {**base, **(lec.get("options") or {})}
-    if lec.get("name") and not opts.get("name"):   # vidsub manifests name each lecture
-        opts["name"] = str(lec["name"])
+    if lec.get("name") and not (lec.get("options") or {}).get("name"):
+        opts["name"] = str(lec["name"])   # vidsub manifests name each lecture; beats a shared -n
     subs = lec.get("subs") or lec.get("subtitles") or {}
     sf = [f"{k}={v}" for k, v in subs.items()] if isinstance(subs, dict) else list(subs)
     if sf:
@@ -662,7 +662,7 @@ def course(
     json_out: bool = typer.Option(False, "--json"),
 ):
     """Download a course from a JSON manifest (video + external subtitles per lecture)."""
-    from .core.batch import number_prefix
+    from .core.batch import number_prefix, number_shared_names
     data = json.loads(Path(file).read_text(encoding="utf-8"))
     manifest = {"lectures": data} if isinstance(data, list) else data
     lectures = manifest.get("lectures") or manifest.get("items") or []
@@ -674,16 +674,17 @@ def course(
     store = _store()
     orch = Orchestrator(store, outdir)
     results = []
-    for i, lec in enumerate(lectures):
-        if isinstance(lec, str):
-            lec = {"video": lec}
+    lectures = [{"video": lec} if isinstance(lec, str) else lec for lec in lectures]
+    per = [_course_opts(base, lec) for lec in lectures]
+    if number:
+        for i, o in enumerate(per):
+            o["name_prefix"] = number_prefix(i, start_number, len(lectures))
+    number_shared_names(per, start_number)
+    for lec, opts in zip(lectures, per, strict=True):
         url = lec.get("video") or lec.get("url")
         if not url:
             results.append({"error": "lecture has no video URL"})
             continue
-        opts = _course_opts(base, lec)
-        if number:
-            opts["name_prefix"] = number_prefix(i, start_number, len(lectures))
         try:
             job = orch.run(orch.add(url, **opts), opts)
             got = store.get(job.id)

@@ -82,3 +82,4 @@ def test_course_command_dispatches_each_lecture(tmp_path, monkeypatch):
 def test_course_lecture_name_names_the_file():
     assert cli._course_opts({}, {"video": "u", "name": "المحاضرة 01"})["name"] == "المحاضرة 01"
     assert cli._course_opts({}, {"video": "u", "name": "x", "options": {"name": "y"}})["name"] == "y"
+    assert cli._course_opts({"name": "shared"}, {"video": "u", "name": "L1"})["name"] == "L1"
