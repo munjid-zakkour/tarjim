@@ -9,6 +9,8 @@ import shutil
 import subprocess
 from pathlib import Path
 
+from .burn import niced as _niced
+
 WHISPER_CPP_MODEL = "~/models/ggml-large-v3.bin"
 _DETECTED = re.compile(r"auto-detected language:\s*([a-z]{2,3})", re.I)
 
@@ -37,7 +39,8 @@ def run_transcribe(media, out_dir=None, binary: str = "whisperx", model: str = "
     out.mkdir(parents=True, exist_ok=True)
     cmd = build_command(media, str(out), binary=binary, model=model, lang=lang, diarize=diarize)
     before = set(out.glob("*.srt"))
-    r = subprocess.run(cmd)
+    run_cmd, kw = _niced(cmd)
+    r = subprocess.run(run_cmd, **kw)
     new = [str(p) for p in out.glob("*.srt") if p not in before]
     return {"ok": r.returncode == 0, "subtitles": new, "cmd": " ".join(cmd)}
 
@@ -59,8 +62,8 @@ def whisper_cpp(media, out_dir, model: str | None = None) -> tuple[Path, str]:
     if _ffmpeg("-i", str(src), "-ar", "16000", "-ac", "1", "-c:a", "pcm_s16le", str(wav)) != 0:
         raise RuntimeError("could not extract audio for transcription")
     base = Path(out_dir) / "whisper_out"
-    r = subprocess.run([wbin, "-m", str(mp), "-f", str(wav), "-l", "auto", "-osrt", "-of", str(base)],
-                       capture_output=True, text=True)
+    cmd, kw = _niced([wbin, "-m", str(mp), "-f", str(wav), "-l", "auto", "-osrt", "-of", str(base)])
+    r = subprocess.run(cmd, capture_output=True, text=True, **kw)
     srt = base.with_suffix(".srt")
     if r.returncode != 0 or not srt.is_file() or srt.stat().st_size == 0:
         raise RuntimeError("Whisper transcription failed")
