@@ -63,19 +63,35 @@ def test_ytdlp_subtitle_failure_is_a_warning(tmp_path, monkeypatch):
     assert "HTTP Error 429" in res.error and res.error.startswith("Unable to")
 
 
+_ARIA_D = 'while [ $# -gt 0 ]; do [ "$1" = -d ] && D="$2"; shift; done\n'   # aria2c -d DIR
+
+
 def test_torrent_download_happy(tmp_path, monkeypatch):
     out = tmp_path / "out"
     monkeypatch.setenv("FAKE_OUT", str(out))
-    binary = _fake(tmp_path, "aria2c",
+    binary = _fake(tmp_path, "aria2c", _ARIA_D +
                    'printf "downloading (50%%)\\n"\n'
-                   ': > "$FAKE_OUT/movie.mkv"\n'
-                   ': > "$FAKE_OUT/movie.mkv.aria2"\n')
+                   ': > "$D/movie.mkv"\n'
+                   ': > "$D/movie.mkv.aria2"\n'
+                   ': > "$FAKE_OUT/other-job.mp4"\n')     # another job finishing meanwhile
     pct = []
     res = TorrentEngine(binary=binary).download(
         "magnet:?xt=urn:btih:abc", str(out), {}, on_progress=lambda e: pct.append(e.percent))
     assert res.ok
-    assert res.files == [str(out / "movie.mkv")]     # .aria2 control file excluded
+    assert res.files == [str(out / "movie.mkv")]     # .aria2 file and other jobs' files excluded
     assert 50.0 in pct
+    assert sorted(p.name for p in out.iterdir()) == ["movie.mkv", "other-job.mp4"]   # stage gone
+
+
+def test_torrent_keeps_folder_layout_and_partial_files_for_retry(tmp_path):
+    out = tmp_path / "out"
+    ok = _fake(tmp_path, "aria2c", _ARIA_D + 'mkdir -p "$D/Show/S1"\n: > "$D/Show/S1/e1.mkv"\n')
+    res = TorrentEngine(binary=ok).download("magnet:?xt=urn:btih:abc", str(out), {})
+    assert res.files == [str(out / "Show" / "S1" / "e1.mkv")]
+    bad = _fake(tmp_path, "aria2-bad", _ARIA_D + ': > "$D/half.mkv"\nexit 7\n')
+    res = TorrentEngine(binary=bad).download("magnet:?xt=urn:btih:def", str(out), {})
+    assert not res.ok and not res.files
+    assert [p.name for p in out.glob(".tarjim-torrent-*/half.mkv")] == ["half.mkv"]   # resumable
 
 
 def test_gallery_download_happy(tmp_path):

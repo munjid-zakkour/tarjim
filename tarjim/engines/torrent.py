@@ -5,6 +5,8 @@ we don't seed after the download completes.
 """
 from __future__ import annotations
 
+import hashlib
+import os
 import re
 import shutil
 from pathlib import Path
@@ -44,8 +46,12 @@ class TorrentEngine:
         except Exception as e:  # noqa: BLE001 (unsafe url)
             return EngineResult(ok=False, error=str(e))
 
+        # aria2c writes into a staging folder of this torrent only (same link -> same folder,
+        # so a retry resumes); other jobs' files in out_dir are never claimed as ours.
         root = Path(out_dir)
-        before = {p for p in root.rglob("*") if p.is_file()}
+        stage = root / f".tarjim-torrent-{hashlib.sha1(url.encode()).hexdigest()[:12]}"  # noqa: S324 (a name, not security)
+        stage.mkdir(exist_ok=True)
+        argv[argv.index("-d") + 1] = str(stage)
 
         def _line(line: str) -> None:
             m = _PCT.search(line)
@@ -58,9 +64,15 @@ class TorrentEngine:
             return EngineResult(ok=False, error=str(e), cmd_redacted=cmd_redacted)
         if code is None:
             return EngineResult(ok=False, error="canceled", cmd_redacted=cmd_redacted)
-        new = sorted(str(p) for p in root.rglob("*")
-                     if p.is_file() and p not in before and not p.name.endswith(".aria2"))
-        if code == 0:
-            return EngineResult(ok=True, files=new, cmd_redacted=cmd_redacted)
-        return EngineResult(ok=False, files=new, error="\n".join(tail[-5:]) or f"exit {code}",
-                            cmd_redacted=cmd_redacted)
+        got = sorted(p for p in stage.rglob("*") if p.is_file() and not p.name.endswith(".aria2"))
+        if code != 0:   # partial files stay staged for the retry
+            return EngineResult(ok=False, error="\n".join(tail[-5:]) or f"exit {code}",
+                                cmd_redacted=cmd_redacted)
+        files = []
+        for f in got:   # keep the torrent's own folder layout
+            dst = root / f.relative_to(stage)
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            os.replace(f, dst)
+            files.append(str(dst))
+        shutil.rmtree(stage, ignore_errors=True)
+        return EngineResult(ok=True, files=files, cmd_redacted=cmd_redacted)
