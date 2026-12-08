@@ -126,7 +126,8 @@ Every vidsub command and flag works in Tarjim (`tarjim URL` is short for `tarjim
 | config file defaults | `tarjim config` (`notify`, `archive`, `default_preset`, `ensure_arabic`) |
 
 Burning re-encodes the whole video, so it shows its own %, speed and ETA. On macOS it
-uses the hardware encoder (VideoToolbox, about 3x faster than x264, larger files);
+uses the hardware encoder (VideoToolbox, about 3x faster than x264, larger files) at a
+bitrate sized to the video (about 2.4 Mbps at 480p, 8 at 1080p, 23 at 4K);
 a CRF you set (`--crf N`, or the web CRF box) or `--hwaccel cpu` switches back to x264. Elsewhere it is x264 (`veryfast`)
 unless you pass `--hw`.
 

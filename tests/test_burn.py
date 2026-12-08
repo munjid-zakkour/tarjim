@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import shutil
 import subprocess
+import types
 from pathlib import Path
 
 import pytest
@@ -282,3 +283,18 @@ def test_typed_crf_means_x264_but_preset_crf_keeps_the_default():
     assert server._opts_from({"crf": "22"})["hwaccel"] == "cpu"
     assert "hwaccel" not in server._opts_from({"preset": "social"})     # preset crf: default
     assert server._opts_from({"crf": "22", "hw": True})["hwaccel"] == "auto"
+
+
+def test_hw_bitrate_follows_resolution_and_fps(monkeypatch):
+    def probe(out):
+        monkeypatch.setattr(burn.subprocess, "run",
+                            lambda *a, **k: types.SimpleNamespace(stdout=out))
+        return burn.hw_bitrate_k("v.mp4")
+    assert probe("1920,1080,30/1\n") == 8000
+    assert 4000 < probe("1280,720,30000/1001\n") < 5000
+    assert 20000 < probe("3840,2160,30/1\n") < 25000
+    assert 11000 < probe("1920,1080,60/1\n") < 13000
+    assert probe("320,180,25/1\n") == 1500                # floor
+    assert probe("") == 8000 and probe("1920,1080,0/0\n") == 8000   # unreadable -> 8M
+    monkeypatch.setattr(burn, "hw_bitrate_k", lambda v: 23000)
+    assert burn._encoder_args(18, "videotoolbox", None, "v.mp4")[-1] == "23000k"

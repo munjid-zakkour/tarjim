@@ -174,6 +174,24 @@ def ffprobe_duration(path) -> float | None:
         return None
 
 
+def hw_bitrate_k(video) -> int:
+    """Hardware-encoder bitrate for this video: 8 Mbps at 1080p30, scaled by pixels^0.75
+    and fps^0.6 (bigger frames/more frames need more bits, but less than linearly) —
+    ~4.4M at 720p, ~23M at 4K, ~12M at 1080p60. 8 Mbps if the size can't be read."""
+    try:
+        r = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries",
+                            "stream=width,height,avg_frame_rate", "-of", "csv=p=0", str(video)],
+                           capture_output=True, text=True, timeout=30)
+        w, h, rate = (r.stdout or "").strip().splitlines()[0].split(",")[:3]
+        num, _, den = rate.partition("/")
+        fps = float(num) / float(den or 1)
+        pixels = int(w) * int(h) / (1920 * 1080)
+    except (OSError, subprocess.SubprocessError, ValueError, IndexError, ZeroDivisionError):
+        return 8000
+    fps = min(max(fps, 24.0), 60.0) / 30 if fps > 0 else 1.0
+    return int(min(max(8000 * pixels ** 0.75 * fps ** 0.6, 1500), 50000))
+
+
 def _style_line(name: str, st: dict, size: int, alignment: int, margin_v: int) -> str:
     font = re.sub(r"[,\r\n{}\\]", " ", str(st["font"])).strip()[:64] or BUNDLED_FONT  # one ASS field
     return (f"Style: {name},{font},{size},{st['primary_colour']},&H000000FF,"
@@ -266,7 +284,8 @@ def compute_bitrate_k(video, max_size_mb: float, audio_k: int = 160) -> int | No
 _X264_PRESET = "veryfast"
 
 
-def _encoder_args(crf: int, hwaccel: str | None, bitrate_k: int | None) -> list[str]:
+def _encoder_args(crf: int, hwaccel: str | None, bitrate_k: int | None,
+                  video=None) -> list[str]:
     """``hwaccel``: an _HWENC name, 'auto', or 'cpu' (x264). Unset -> VideoToolbox on
     macOS (13.5 s vs 23.7 s per 1080p minute, same SSIM, ~40% bigger), x264 elsewhere."""
     choice = str(hwaccel or "").lower() or ("auto" if sys.platform == "darwin" else "")
@@ -279,7 +298,7 @@ def _encoder_args(crf: int, hwaccel: str | None, bitrate_k: int | None) -> list[
         return ["-c:v", "libx264", "-preset", _X264_PRESET, "-b:v", f"{bitrate_k}k",
                 "-maxrate", f"{int(bitrate_k * 1.4)}k", "-bufsize", f"{bitrate_k * 2}k"]
     if hw:
-        return ["-c:v", hw, "-b:v", "8M"]
+        return ["-c:v", hw, "-b:v", f"{hw_bitrate_k(video) if video else 8000}k"]
     return ["-c:v", "libx264", "-preset", _X264_PRESET, "-crf", str(crf)]
 
 
@@ -292,7 +311,7 @@ def burn(video, ass_file, out_path, *, crf: int = 18, hwaccel: str | None = None
     ``on_progress(percent, speed, eta)`` follows the encode."""
     duration = ffprobe_duration(video)
     bitrate = compute_bitrate_k(video, max_size_mb) if max_size_mb else None
-    enc = _encoder_args(crf, hwaccel, bitrate)
+    enc = _encoder_args(crf, hwaccel, bitrate, video)
     # one re-encode at a time: parallel downloads, serial CPU-heavy burns
     if not _ENCODE_SLOT.acquire(blocking=False):
         if on_progress:
