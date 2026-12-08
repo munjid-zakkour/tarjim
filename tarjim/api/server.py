@@ -110,10 +110,17 @@ def _opts_from(data: dict) -> dict:
     style = _style_from(data)
     if style:
         opts["sub_style"] = style
-    for k in ("cookies", "proxy", "name"):
+    for k in ("proxy", "name"):
         if data.get(k):
-            opts[k] = data[k]
+            opts[k] = str(data[k])
+    if data.get("cookies") and _BROWSER.fullmatch(str(data["cookies"])):
+        opts["cookies"] = str(data["cookies"])    # yt-dlp --cookies-from-browser BROWSER[:PROFILE]
     return opts
+
+
+_BROWSER = re.compile(r"(brave|chrome|chromium|edge|firefox|opera|safari|vivaldi|whale)"
+                      r"(:[\w .-]{1,64})?", re.I)            # a profile NAME, never a path
+_STYLE_RANGE = {"font_size": (8, 200), "margin_v": (0, 1000), "outline": (0.0, 20.0)}
 
 
 def _style_from(data: dict) -> dict:
@@ -127,8 +134,9 @@ def _style_from(data: dict) -> dict:
                            ("sub_outline", "outline", float)):
         if data.get(src) not in (None, ""):
             try:
-                style[dst] = cast(data[src])
-            except (TypeError, ValueError):
+                lo, hi = _STYLE_RANGE[dst]
+                style[dst] = min(max(cast(data[src]), lo), hi)
+            except (TypeError, ValueError, OverflowError):
                 pass
     return style
 

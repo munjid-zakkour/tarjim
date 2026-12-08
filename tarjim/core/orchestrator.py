@@ -42,6 +42,8 @@ def _sidecars(video: Path) -> dict[str, Path]:
     return by_lang
 
 
+_MAX_SUB_BYTES = 20 * 1024 * 1024
+
 _TRUE = {"on", "1", "true", "yes"}
 
 
@@ -120,8 +122,11 @@ def _load_sub_file(spec: str, dest_dir: str) -> tuple[str, Path] | None:
         guard_url(src)  # scheme allowlist; reject leading '-'
         req = urllib.request.Request(src, headers={"User-Agent": "Mozilla/5.0"})
         try:
-            with urllib.request.urlopen(req, timeout=30) as resp:  # noqa: S310 (scheme guarded)
-                raw.write_bytes(resp.read())
+            with urllib.request.urlopen(req, timeout=30) as resp:  # noqa: S310  # nosec B310 (guard_url: http/https only)
+                data = resp.read(_MAX_SUB_BYTES + 1)
+            if len(data) > _MAX_SUB_BYTES:   # a subtitle file is KBs; refuse a memory bomb
+                return None
+            raw.write_bytes(data)
         except OSError:
             return None
     else:

@@ -48,7 +48,7 @@ class HttpEngine:
 
         try:
             req = Request(safe, headers=headers)
-            with urlopen(req, timeout=opts.get("timeout", 30)) as r:
+            with urlopen(req, timeout=opts.get("timeout", 30)) as r:  # nosec B310 (guard_url: http/https only)
                 clen = r.headers.get("Content-Length")
                 total = (int(clen) + pos) if clen else 0
                 # If the server ignored Range (200 not 206), restart cleanly.

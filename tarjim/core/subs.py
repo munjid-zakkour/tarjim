@@ -83,7 +83,7 @@ def clean_cues(cues: list[Cue]) -> list[Cue]:
     out: list[Cue] = []
     for c in cues:
         t = _SOUND.sub("", _HTML.sub("", c.text))
-        t = re.sub(r"[ \t]+", " ", t.replace("\n", " ")).strip(" -‏‎")
+        t = re.sub(r"[ \t]+", " ", t.replace("\n", " ")).strip(" -\u200f\u200e")
         if t:
             out.append(Cue(c.start, c.end, t))
     return out
