@@ -93,19 +93,23 @@ def running(port: int = PORT) -> bool:
         return False
 
 
-def _log_to_file() -> None:
-    """A windowed app has no console (sys.stdout is None on Windows): log to a file."""
-    if sys.stdout is not None and sys.stderr is not None:
-        return
-    from .store import app_data_dir
-    app_data_dir().mkdir(parents=True, exist_ok=True)
-    log = open(app_data_dir() / "tarjim-desktop.log", "a", encoding="utf-8", buffering=1)  # noqa: SIM115
-    sys.stdout = sys.stdout or log
-    sys.stderr = sys.stderr or log
+def _setup_stdio() -> None:
+    """A windowed app has no console (sys.stdout is None on Windows): log to a file.
+    A frozen app ignores PYTHONUTF8, so on Windows a pipe is cp1252 and printing ✓ raises
+    — in a windowed app that becomes an error dialog nobody clicks: always write UTF-8."""
+    if sys.stdout is None or sys.stderr is None:
+        from .store import app_data_dir
+        app_data_dir().mkdir(parents=True, exist_ok=True)
+        log = open(app_data_dir() / "tarjim-desktop.log", "a", encoding="utf-8", buffering=1)  # noqa: SIM115
+        sys.stdout = sys.stdout or log
+        sys.stderr = sys.stderr or log
+    if getattr(sys, "frozen", False):
+        for s in (sys.stdout, sys.stderr):
+            s.reconfigure(encoding="utf-8", errors="replace")
 
 
 def main() -> None:
-    _log_to_file()
+    _setup_stdio()
     from .cli import main as cli_main
     setup_path()
     args = [a for a in sys.argv[1:] if not a.startswith("-psn_")]   # macOS Finder adds -psn_…
