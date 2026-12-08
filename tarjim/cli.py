@@ -496,7 +496,8 @@ def web(
     out: str = typer.Option(".", "-o", "--out"),
     no_open: bool = typer.Option(False, "--no-open"),
     allow_lan: bool = typer.Option(False, "--allow-lan"),
-    password: str | None = typer.Option(None, "--password"),
+    password: str | None = typer.Option(None, "--password",
+                                        help="With --allow-lan: other devices sign in with it"),
     jobs: int = typer.Option(3, "-j", "--jobs", help="Max downloads running at once (rest queue)"),
 ):
     """Launch the local Web UI (127.0.0.1 only by default)."""
@@ -521,7 +522,8 @@ def web(
                         f"to http://127.0.0.1:{port}", fg="yellow")
     _store().set_setting("max_concurrent", str(max(1, jobs)))
     token = _secrets.token_urlsafe(24)
-    application = create_app(out_dir=out, token=token, port=port)
+    application = create_app(out_dir=out, token=token, port=port,
+                             password=password if allow_lan else None)
     url = f"http://{host}:{port}/?token={token}"
     typer.secho(f"Tarjim web → {url}", fg="green")
     typer.echo("  (token required · strict CSP · Ctrl+C to stop)")
