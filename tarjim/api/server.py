@@ -526,6 +526,10 @@ def create_app(out_dir: str = ".", token: str | None = None,
             raise HTTPException(400, str(e)) from e
         if not items:
             raise HTTPException(400, "nothing to download")
+        # up to _MAX_ITEMS database writes + queue starts: also off the event loop
+        return await asyncio.to_thread(_queue_items, items, data)
+
+    def _queue_items(items: list[tuple[str, dict]], data: dict) -> dict:
         base = _opts_from(data)
         start = _num(data, "start_number", int, 0, 100_000)
         made, errors = [], []
