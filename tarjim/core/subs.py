@@ -75,7 +75,12 @@ def merge_files(primary_path, secondary_path, out_path) -> str:
     return str(out_path)
 
 
-_SOUND = re.compile(r"[\[\(][^\]\)]{0,40}[\]\)]")   # [Music], (Applause)
+# Sound annotations only: any [Music]; a (...) only when it is the whole line and
+# at most 3 words — (Applause), (موسيقى هادئة) — or a caps cue leading it — (LAUGHS) Hi. Other brackets are content:
+# (2020), (صلى الله عليه وسلم), (in dollars) stay.
+_SOUND = re.compile(r"\[[^\[\]\n]{0,60}\]"
+                    r"|^[ \t]*\([^()\s]{1,30}(?: [^()\s]{1,30}){0,2}\)[ \t]*$"   # <= 3 words
+                    r"|^[ \t-]*\([A-Z][A-Z \-'!.,]{1,40}\)", re.M)
 _HTML = re.compile(r"</?[a-zA-Z][^>]*>")
 
 
@@ -83,7 +88,7 @@ def clean_cues(cues: list[Cue]) -> list[Cue]:
     """Drop sound cues and HTML tags, collapse whitespace, remove emptied cues."""
     out: list[Cue] = []
     for c in cues:
-        t = _SOUND.sub("", _HTML.sub("", c.text))
+        t = _SOUND.sub("", _HTML.sub("", c.text))     # per line, before lines are joined
         t = re.sub(r"[ \t]+", " ", t.replace("\n", " ")).strip(" -\u200f\u200e")
         if t:
             out.append(Cue(c.start, c.end, t))
