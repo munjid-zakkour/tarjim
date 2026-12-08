@@ -149,7 +149,7 @@ def test_whisper_cpp_parses_detected_language(tmp_path, monkeypatch):
         return subprocess.CompletedProcess(cmd, 0, "", "whisper_full: auto-detected language: fr (p = 0.9)")
 
     monkeypatch.setattr(tr.shutil, "which", lambda b: "/bin/whisper-cli" if b == "whisper-cli" else None)
-    monkeypatch.setattr(burn, "_ffmpeg", lambda *a, **k: 0)
+    monkeypatch.setattr(burn, "call_ffmpeg", lambda *a, **k: 0)
     monkeypatch.setattr(tr, "run_until", lambda cmd, cancel=None, **kw: fake_run(cmd))
     srt, lang = tr.whisper_cpp(media, tmp_path, model=str(model))
     assert lang == "fr" and srt.is_file()

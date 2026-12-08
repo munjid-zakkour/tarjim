@@ -29,7 +29,7 @@ def _client(tmp_path, monkeypatch, seen):
 
 def _mark(tmp_path, job_id, state):
     """Force a stored job into a terminal state (bypassing the state machine)."""
-    from tarjim.core.job import JobState  # imported first -> avoids the store-first circular import
+    from tarjim.core.job import JobState
     from tarjim.store import Store
     with Store(tmp_path / "t.db") as st:
         j = st.get(job_id)

@@ -21,7 +21,8 @@ import urllib.request
 import webbrowser
 from pathlib import Path
 
-PORT = 8765
+from . import WEB_PORT as PORT
+
 _EXE = ".exe" if os.name == "nt" else ""
 _DAY = 24 * 3600
 

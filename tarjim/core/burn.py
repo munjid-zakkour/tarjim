@@ -38,8 +38,8 @@ DEFAULT_STYLE: dict = {
     "margin_v": 24,
 }
 
-# Hardware H.264 encoders by acceleration backend (same keys as the yt-dlp engine).
-_HWENC = {
+# Hardware H.264 encoders by acceleration backend (also used by the yt-dlp engine's recode).
+HWENC = {
     "videotoolbox": "h264_videotoolbox",
     "nvenc": "h264_nvenc",
     "qsv": "h264_qsv",
@@ -153,7 +153,7 @@ def last_ffmpeg_error() -> str:
     return getattr(_TLS, "err", "")
 
 
-def _ffmpeg(*args: str, on_progress=None, duration: float | None = None, cancel=None) -> int:
+def call_ffmpeg(*args: str, on_progress=None, duration: float | None = None, cancel=None) -> int:
     """Run ffmpeg quietly. With ``on_progress`` and the input ``duration`` it reports
     ``on_progress(percent, speed, eta)`` about twice a second (ffmpeg ``-progress``);
     setting the ``cancel`` event stops it within ~0.5 s (returns -1). On failure its
@@ -260,7 +260,7 @@ def srt_to_ass(srt_path, out_ass, style: dict | None = None, *, style_name: str 
     margin_v = st["margin_v"] if margin_v is None else margin_v
     out_ass = Path(out_ass)
     raw = out_ass.with_suffix(".raw.ass")
-    if _ffmpeg("-i", str(srt_path), str(raw)) != 0 or not raw.exists():
+    if call_ffmpeg("-i", str(srt_path), str(raw)) != 0 or not raw.exists():
         return False
     text = raw.read_text(encoding="utf-8", errors="replace")
     lines_out, state = [], "copy"
@@ -340,7 +340,7 @@ _X264_PRESET = "veryfast"
 
 def _encoder_args(crf: int, hwaccel: str | None, bitrate_k: int | None,
                   video=None) -> list[str]:
-    """``hwaccel``: an _HWENC name, 'auto', or 'cpu' (x264). Unset -> VideoToolbox on
+    """``hwaccel``: an HWENC name, 'auto', or 'cpu' (x264). Unset -> VideoToolbox on
     macOS (13.5 s vs 23.7 s per 1080p minute, same SSIM, ~40% bigger), x264 elsewhere."""
     if bitrate_k:   # a size target: x264 (VideoToolbox ignores low bitrates: 50 MB for 10)
         return ["-c:v", "libx264", "-preset", _X264_PRESET, "-b:v", f"{bitrate_k}k",
@@ -348,7 +348,7 @@ def _encoder_args(crf: int, hwaccel: str | None, bitrate_k: int | None,
     choice = str(hwaccel or "").lower() or ("auto" if sys.platform == "darwin" else "")
     if choice == "auto":
         choice = detect_hwaccel()
-    hw = _HWENC.get(choice, "")
+    hw = HWENC.get(choice, "")
     if hw:
         return ["-c:v", hw, "-b:v", f"{hw_bitrate_k(video) if video else 8000}k"]
     return ["-c:v", "libx264", "-preset", _X264_PRESET, "-crf", str(crf)]
@@ -375,7 +375,7 @@ def burn(video, ass_file, out_path, *, crf: int = 18, hwaccel: str | None = None
     ok = False
     try:
         for _attempt in range(2):
-            code = _ffmpeg("-i", str(video), "-vf", ass_filter_expr(ass_file), *enc,
+            code = call_ffmpeg("-i", str(video), "-vf", ass_filter_expr(ass_file), *enc,
                            "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", f"{_AUDIO_K}k",
                            "-movflags", "+faststart", str(out_path),
                            on_progress=on_progress, duration=duration, cancel=cancel)
@@ -402,26 +402,12 @@ def burn_subtitles(video, srt, out_path, *, style: dict | None = None, crf: int 
     With ``secondary_srt`` the primary language is placed on the bottom and the
     secondary on top (smaller), both burned into the frame.
     """
-    work = Path(out_path).parent
-    ass_main = work / "_tarjim_burn.ass"
-    if not srt_to_ass(srt, ass_main, style, style_name="Bottom", alignment=2):
-        return False
-    ass_final = ass_main
-    if secondary_srt is not None:
-        top_size = {**DEFAULT_STYLE, **(style or {})}["font_size_top"]
-        ass_top = work / "_tarjim_burn_top.ass"
-        ass_dual = work / "_tarjim_burn_dual.ass"
-        if (srt_to_ass(secondary_srt, ass_top, style, style_name="Top", alignment=8,
-                       size=top_size, margin_v=16)
-                and merge_dual_ass(ass_main, ass_top, ass_dual)):
-            ass_final = ass_dual
-    try:
-        return burn(video, ass_final, out_path, crf=crf, hwaccel=hwaccel,
-                    max_size_mb=max_size_mb, on_progress=on_progress, cancel=cancel)
-    finally:
-        for f in (work / "_tarjim_burn.ass", work / "_tarjim_burn_top.ass",
-                  work / "_tarjim_burn_dual.ass"):
-            f.unlink(missing_ok=True)
+    with tempfile.TemporaryDirectory(prefix="tarjim_burn_") as td:
+        ass = _styled_ass(Path(td), srt, style, secondary_srt)
+        if ass is None:
+            return False
+        return burn(video, ass, out_path, crf=crf, hwaccel=hwaccel, max_size_mb=max_size_mb,
+                    on_progress=on_progress, cancel=cancel)
 
 
 @functools.lru_cache(maxsize=1)
@@ -438,9 +424,9 @@ def detect_hwaccel() -> str:
         return ""
     order = ("videotoolbox",) if sys.platform == "darwin" else ("nvenc", "qsv", "vaapi", "amf")
     for hw in order:
-        if _HWENC[hw] in listed and _ffmpeg(
+        if HWENC[hw] in listed and call_ffmpeg(
                 "-f", "lavfi", "-i", "color=s=256x144:d=0.1", "-frames:v", "1",
-                "-c:v", _HWENC[hw], "-f", "null", "-") == 0:
+                "-c:v", HWENC[hw], "-f", "null", "-") == 0:
             return hw
     return ""
 
@@ -476,7 +462,7 @@ def mux_subs(video, tracks: list[tuple[str, Path]]) -> bool:
     args += ["-disposition:s:0", "default"]
     if codec == "mov_text":
         args += ["-movflags", "+faststart"]
-    if _ffmpeg(*args, str(tmp)) != 0 or not tmp.exists():
+    if call_ffmpeg(*args, str(tmp)) != 0 or not tmp.exists():
         tmp.unlink(missing_ok=True)
         return False
     os.replace(tmp, video)
@@ -511,13 +497,12 @@ def render_style_card(out_png, style: dict | None = None, *, ar_text: str | None
                       en_text: str | None = None, dual: bool = False) -> bool:
     """One 1280x720 frame showing the subtitle style with sample text — no network,
     catches empty-box fonts, wrong colours and bad positions before a full encode."""
-    import tempfile
     with tempfile.TemporaryDirectory(prefix="tarjim_card_") as td:
         work = Path(td)
         ar = _write_srt(work / "s.ar.srt", ar_text or SAMPLE_AR)
         en = _write_srt(work / "s.en.srt", en_text or SAMPLE_EN) if dual else None
         ass = _styled_ass(work, ar, style, en)
-        return bool(ass) and _ffmpeg(
+        return bool(ass) and call_ffmpeg(
             "-f", "lavfi", "-i", "color=c=0x1e1e2e:s=1280x720:d=1",
             "-vf", ass_filter_expr(ass), "-frames:v", "1", str(out_png)) == 0 \
             and Path(out_png).exists()
@@ -526,9 +511,8 @@ def render_style_card(out_png, style: dict | None = None, *, ar_text: str | None
 def render_frame(source: str, at_sec: float, out_png, primary_srt, style: dict | None = None,
                  secondary_srt=None) -> bool:
     """Burn the subtitle onto ONE frame of ``source`` (a file or a media URL) at ``at_sec``."""
-    import tempfile
     with tempfile.TemporaryDirectory(prefix="tarjim_prev_") as td:
         ass = _styled_ass(Path(td), primary_srt, style, secondary_srt)
-        return bool(ass) and _ffmpeg(
+        return bool(ass) and call_ffmpeg(
             "-ss", f"{max(at_sec, 0):.2f}", "-i", str(source), "-vf", ass_filter_expr(ass),
             "-frames:v", "1", str(out_png)) == 0 and Path(out_png).exists()

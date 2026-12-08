@@ -65,7 +65,7 @@ def test_size_target_reencodes_once_when_over(tmp_path, monkeypatch):
             rates.append(int(args[args.index("-b:v") + 1].rstrip("k")))
             Path(args[-1]).write_bytes(b"\0" * left.pop(0))
             return 0
-        monkeypatch.setattr(burn, "_ffmpeg", fake_ffmpeg)
+        monkeypatch.setattr(burn, "call_ffmpeg", fake_ffmpeg)
         out = tmp_path / "o.mp4"
         assert burn.burn("v.mp4", "s.ass", out, max_size_mb=0.01)       # 10,000 bytes
         assert len(rates) == calls and out.exists() and rates == sorted(rates, reverse=True)
@@ -182,7 +182,7 @@ def test_orchestrator_burn_failure_is_reported(tmp_path, monkeypatch):
         assert "burning failed (Invalid data found)" in job.error           # ffmpeg's own reason
         assert any(f.endswith(".ar+en.srt") for f in job.files)   # finished steps stay listed
         with pytest.raises(RuntimeError, match="burning failed"):
-            orch._burn([video], {})                                # the web re-burn
+            orch.reburn([video], {})                                # the web re-burn
 
         for srt in tmp_path.glob("*.srt"):
             srt.unlink()
@@ -270,16 +270,16 @@ def test_burn_whisper_fallback_when_no_subs(tmp_path, monkeypatch):
 
 
 def test_load_sub_file_local_and_lang(tmp_path):
-    from tarjim.core.orchestrator import _load_sub_file
+    from tarjim.core.orchestrator import load_sub_file
 
     ext = tmp_path / "mysubs.srt"
     ext.write_text(_SRT, encoding="utf-8")
     scratch = tmp_path / "scratch"
     scratch.mkdir()
-    lang, path = _load_sub_file(f"en={ext}", str(scratch))
+    lang, path = load_sub_file(f"en={ext}", str(scratch))
     assert lang == "en" and "-->" in path.read_text(encoding="utf-8")
-    assert _load_sub_file(str(ext), str(scratch))[0] == "ar"     # default language
-    assert _load_sub_file("fr=/no/such/file.srt", str(scratch)) is None
+    assert load_sub_file(str(ext), str(scratch))[0] == "ar"     # default language
+    assert load_sub_file("fr=/no/such/file.srt", str(scratch)) is None
 
 
 def test_burn_sub_file_overrides(tmp_path, monkeypatch):
@@ -383,8 +383,8 @@ def test_last_ffmpeg_error_is_captured(tmp_path):
         pytest.skip("ffmpeg not installed")
     bad = tmp_path / "bad.mp4"
     bad.write_bytes(b"not a video")
-    assert burn._ffmpeg("-i", str(bad), str(tmp_path / "o.mp4")) != 0
+    assert burn.call_ffmpeg("-i", str(bad), str(tmp_path / "o.mp4")) != 0
     assert "Invalid data" in burn.last_ffmpeg_error()
-    assert burn._ffmpeg("-f", "lavfi", "-i", "color=s=16x16:d=0.1", "-frames:v", "1",
+    assert burn.call_ffmpeg("-f", "lavfi", "-i", "color=s=16x16:d=0.1", "-frames:v", "1",
                         str(tmp_path / "ok.png")) == 0
     assert burn.last_ffmpeg_error() == ""                                   # reset on success

@@ -39,4 +39,4 @@ def test_remote_sub_file_is_size_capped(tmp_path, monkeypatch):
             return False
     monkeypatch.setattr(o, "_MAX_SUB_BYTES", 10)
     monkeypatch.setattr(urllib.request, "urlopen", lambda *a, **k: Big(b"x" * 100))
-    assert o._load_sub_file("ar=https://example.com/s.srt", str(tmp_path)) is None
+    assert o.load_sub_file("ar=https://example.com/s.srt", str(tmp_path)) is None

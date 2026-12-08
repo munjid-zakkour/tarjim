@@ -1,7 +1,6 @@
 """Tarjim CLI (Typer).
 
-Commands: get · batch · list · rm · resume · subs · config · doctor · web.
-``--json`` gives machine output.
+``tarjim --help`` lists the commands; ``--json`` gives machine output.
 """
 from __future__ import annotations
 
@@ -16,7 +15,7 @@ from pathlib import Path
 import typer
 import typer.main
 
-from . import __version__
+from . import WEB_PORT, __version__
 from .core.job import JobState
 from .core.orchestrator import Orchestrator
 from .core.subscriptions import SubscriptionManager
@@ -136,7 +135,6 @@ def _build_opts(p: dict, store: Store) -> dict:
 
 def _notify(title: str, msg: str) -> None:
     """Desktop notification when a CLI run finishes (`tarjim config notify off` to mute)."""
-    import sys
     if not sys.stdout.isatty() or (_store().get_setting("notify") or "on") != "on":
         return  # only for interactive runs
     try:
@@ -447,8 +445,6 @@ def doctor():
     typer.echo(f"\n  tarjim {__version__}")
     raise typer.Exit(0 if ok else 1)
 
-
-WEB_PORT = 8765   # fixed default so the browser extension finds `tarjim web`
 
 
 def _pick_port(host: str) -> int:
@@ -878,7 +874,7 @@ def preview(
 
     from .core import burn as burn_mod
     from .core import subs as subs_mod
-    from .core.orchestrator import _load_sub_file, parse_pairs
+    from .core.orchestrator import load_sub_file, parse_pairs
     from .core.subscriptions import ytdlp_fetch_subs, ytdlp_media_url
     opts = _extra_opts(ctx)
     png = Path(out).expanduser() / f"{name}.png"
@@ -889,7 +885,7 @@ def preview(
     with tempfile.TemporaryDirectory(prefix="tarjim_prev_") as td:
         tracks = ytdlp_fetch_subs(url, td, opts.get("sub_langs") or "ar.*,en.*", opts.get("cookies"))
         for spec in opts.get("sub_file") or []:
-            loaded = _load_sub_file(str(spec), td)
+            loaded = load_sub_file(str(spec), td)
             if loaded:
                 tracks[loaded[0]] = loaded[1]
         primary = tracks.get(pairs[0][0]) if pairs else None
@@ -994,7 +990,7 @@ def selftest(
         raise typer.Exit(1)
     step("ffmpeg has libass (burning)", burn_mod.has_libass())
     video = work / "clip.mp4"
-    step("synthetic clip", burn_mod._ffmpeg(
+    step("synthetic clip", burn_mod.call_ffmpeg(
         "-f", "lavfi", "-i", "testsrc2=s=640x360:d=3", "-f", "lavfi", "-i", "sine=d=3",
         "-c:v", "libx264", "-preset", "ultrafast", "-c:a", "aac", "-shortest", str(video)) == 0)
     ar, en = work / "clip.ar.srt", work / "clip.en.srt"
@@ -1133,7 +1129,6 @@ def _main(version: bool = typer.Option(False, "--version")):
 
 def main() -> None:
     """Console-script entry point (`tarjim`). `tarjim URL …` is short for `tarjim get URL …`."""
-    import sys
     if len(sys.argv) > 1 and re.match(r"^(https?://|magnet:)", sys.argv[1]):
         sys.argv.insert(1, "get")
     app()

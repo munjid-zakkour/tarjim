@@ -50,7 +50,7 @@ uvx --from tarjim tarjim get "URL" --burn     # or any CLI command
 pipx run --spec "tarjim[web]" tarjim web      # same, with pipx
 ```
 
-The Web UI opens at `http://127.0.0.1:<port>` (loopback only, access token in the URL). Add `--port 8765` for a fixed link.
+The Web UI opens at `http://127.0.0.1:<port>` (loopback only, access token in the URL). It uses port 8765 when free (the browser extension's default), otherwise any free port.
 
 > Tarjim builds on `yt-dlp` + `ffmpeg` and the `typer`/`fastapi` stack, so — unlike a single stdlib
 > script — it isn't one file you copy around; `uvx` is the equivalent: one command, nothing installed.

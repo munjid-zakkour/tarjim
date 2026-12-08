@@ -58,7 +58,7 @@ def test_burn_existing_uses_the_chosen_language(tmp_path, monkeypatch):
     c, jid, _, server = _setup(tmp_path)
     (tmp_path / "clip.burned.mp4").write_bytes(b"\x00")
     called: dict = {}
-    monkeypatch.setattr(server.Orchestrator, "_burn",
+    monkeypatch.setattr(server.Orchestrator, "reburn",
                         lambda self, files, opts, on_progress=None, cancel=None: called.update(opts=opts)
                         or str(tmp_path / "clip.burned.mp4"))
     monkeypatch.setattr(server.threading, "Thread",             # run the burn inline
