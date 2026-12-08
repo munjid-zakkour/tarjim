@@ -2,14 +2,21 @@
 from __future__ import annotations
 
 import html
+import re
+
+_DARK = """--bg:#0E1420;--card:#161E2E;--soft:#1D2638;--line:#2A3346;
+ --text:#ECE7DD;--muted:#9AA3B2;--accent:#E3C66B;--gold:#C9A227;--strong:#C9A227;--on-strong:#0E1420;
+ --warm:#c9a22714;--danger:#E06C6C;--ok:#6FBF73;--shadow:#00000088"""
 
 _CSS = """
 :root{--bg:#F6F1E7;--card:#FFFDF8;--soft:#EFE6D3;--line:#E3D9C6;--text:#1E1B16;--muted:#6B6252;
  --accent:#9C6B2E;--gold:#C9A227;--strong:#0E1420;--on-strong:#F6F1E7;--warm:#FFFAF0;
  --danger:#B84A3E;--ok:#3E8E44;--shadow:#5a4a2a55}
-@media (prefers-color-scheme:dark){:root{--bg:#0E1420;--card:#161E2E;--soft:#1D2638;--line:#2A3346;
- --text:#ECE7DD;--muted:#9AA3B2;--accent:#E3C66B;--gold:#C9A227;--strong:#C9A227;--on-strong:#0E1420;
- --warm:#c9a22714;--danger:#E06C6C;--ok:#6FBF73;--shadow:#00000088}}
+/* theme: data-theme is system | light | dark (custom colours ride on a light or dark base) */
+:root[data-theme=dark]{""" + _DARK + """}
+@media (prefers-color-scheme:dark){:root[data-theme=system]{""" + _DARK + """}}
+:root[data-mode=custom]{--card:color-mix(in srgb,var(--bg) 88%,#fff);--soft:color-mix(in srgb,var(--bg) 90%,var(--text));
+ --line:color-mix(in srgb,var(--bg) 80%,var(--text));--warm:color-mix(in srgb,var(--accent) 8%,var(--bg))}
 *{box-sizing:border-box;margin:0;padding:0}
 body{font-family:"SF Arabic","Geeza Pro",-apple-system,"Segoe UI",system-ui,sans-serif;background:var(--bg);
  color:var(--text);line-height:1.6;font-size:15px;min-height:100vh}
@@ -58,7 +65,20 @@ input:checked+.rc::after{content:"✓";position:absolute;top:10px;inset-inline-e
 input:focus-visible+.rc{outline:2px solid var(--accent);outline-offset:2px}
 .sentence{background:var(--soft);border-radius:14px;padding:14px 16px;font-size:14.5px}
 .sentence b{color:var(--strong);font-weight:600;border-bottom:1.5px dashed var(--gold)}
-@media (prefers-color-scheme:dark){.sentence b{color:var(--accent)}}
+:root[data-theme=dark] .sentence b{color:var(--accent)}
+@media (prefers-color-scheme:dark){:root[data-theme=system] .sentence b{color:var(--accent)}}
+.menu{position:relative}
+.menu>summary{list-style:none;display:grid;place-items:center;min-width:32px;height:32px}
+.menu>summary::-webkit-details-marker{display:none}
+.menu .ico{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round}
+.pop{position:absolute;top:38px;inset-inline-start:0;z-index:20;background:var(--card);border:1px solid var(--line);
+ border-radius:12px;padding:6px;min-width:200px;box-shadow:0 8px 24px var(--shadow);display:grid;gap:1px}
+.pop label,.pop a{display:flex;align-items:center;gap:8px;padding:6px 9px;border-radius:8px;font-size:13.5px;
+ cursor:pointer;color:inherit;text-decoration:none}
+.pop label:hover,.pop a:hover{background:var(--soft)}
+.pop .sub{border-top:1px solid var(--line);margin-top:4px;padding-top:4px}
+.pop .sub label{justify-content:space-between}
+.pop input[type=color]{width:34px;height:24px;border:1px solid var(--line);border-radius:6px;background:none}
 details.fine{margin-top:10px;background:var(--card);border:1px solid var(--line);border-radius:14px}
 details.fine>summary{list-style:none;padding:12px 16px;cursor:pointer;color:var(--muted);font-size:13.5px;user-select:none}
 details.fine>summary::-webkit-details-marker{display:none}
@@ -167,18 +187,50 @@ FAVICON_SVG = ('<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" v
                '<circle cx="46" cy="47.6" r="2.1" fill="#0E1420" opacity=".55"/></svg>')
 
 
-def render_index(token: str, ensure_arabic: bool = False) -> str:
+_THEMES = (("system", "حسب النظام · System"), ("light", "فاتح · Light"),
+           ("dark", "داكن · Dark"), ("custom", "مخصّص · Custom"))
+_DEFAULT_COLORS = ("#f6f1e7", "#9c6b2e")
+_THEME_ICON = ('<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/>'
+               '<path d="M12 3.5a8.5 8.5 0 0 0 0 17z" fill="currentColor"/></svg>')
+
+
+def _theme(mode: str | None, colors: str | None) -> tuple[str, str]:
+    """(attributes for <html>, the theme menu) from the tarjim_theme / tarjim_colors cookies,
+    so the page is drawn in its theme from the first paint (no inline script under the CSP)."""
+    mode = mode if mode in dict(_THEMES) else "system"
+    m = re.fullmatch(r"([0-9a-fA-F]{6})-([0-9a-fA-F]{6})", colors or "")
+    bg, accent = (f"#{m[1]}", f"#{m[2]}") if m else _DEFAULT_COLORS
+    attrs = f'data-mode="{mode}" data-theme="{mode}"'
+    if mode == "custom":
+        n = int(bg[1:], 16)
+        lum = (0.299 * (n >> 16) + 0.587 * (n >> 8 & 255) + 0.114 * (n & 255)) / 255
+        attrs = (f'data-mode="custom" data-theme="{"dark" if lum < 0.45 else "light"}" '
+                 f'style="--bg:{bg};--accent:{accent}"')
+    radios = "".join(f'<label><input type="radio" name="theme" value="{v}"{" checked" * (v == mode)}> {t}</label>'
+                     for v, t in _THEMES)
+    menu = (f'<details class="menu" id="thememenu"><summary class="link" title="المظهر · Theme" '
+            f'aria-label="المظهر · Theme">{_THEME_ICON}</summary><div class="pop">{radios}'
+            f'<div class="sub" id="tcustom"{"" if mode == "custom" else " hidden"}>'
+            f'<label>الخلفية · Background <input id="tbg" type="color" value="{bg}"></label>'
+            f'<label>اللون المميّز · Accent <input id="tac" type="color" value="{accent}"></label></div>'
+            '</div></details>')
+    return attrs, menu
+
+
+def render_index(token: str, ensure_arabic: bool = False, theme: str | None = None,
+                 colors: str | None = None) -> str:
     tok = html.escape(token, quote=True)
     checked = " checked" if ensure_arabic else ""
+    theme_attrs, theme_menu = _theme(theme, colors)
     return f"""<!DOCTYPE html>
-<html lang="ar" dir="rtl"><head><meta charset="utf-8">
+<html lang="ar" dir="rtl" {theme_attrs}><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="tarjim-token" content="{tok}">
 <link rel="icon" type="image/svg+xml" href="/favicon.svg">
 <title>Tarjim — ترجِم</title>
 <style>{_CSS}</style></head>
 <body><div class="wrap">
-  <nav><div class="mono">{_MARK}</div><span class="name serif">ترجِم <span class="en">Tarjim</span></span><span class="sp"></span>
+  <nav><div class="mono">{_MARK}</div><span class="name serif">ترجِم <span class="en">Tarjim</span></span>{theme_menu}<span class="sp"></span>
     <button type="button" id="quit" class="link" title="أوقف ترجِم (تُستأنف التنزيلات عند التشغيل التالي) · Stop Tarjim (downloads resume next time)">إيقاف ترجِم · Quit</button></nav>
   <section class="hero">
     <h1 class="serif">ماذا نُنزّل اليوم؟</h1>
@@ -698,4 +750,32 @@ $('edburn').onclick = async ()=>{
   await jpost('/api/jobs/'+edJob+'/burn', {burn_lang: langOf(edName)});
   $('editor').hidden = true; tick();
 };
+
+// theme menu: applies at once and is kept in cookies, so the server draws the next load in it
+const ROOT = document.documentElement;
+function applyTheme(){
+  const mode = (document.querySelector('input[name=theme]:checked') || {}).value || 'system';
+  const bg = $('tbg').value, ac = $('tac').value;
+  ROOT.dataset.mode = mode; ROOT.dataset.theme = mode;
+  ROOT.style.removeProperty('--bg'); ROOT.style.removeProperty('--accent');
+  if(mode === 'custom'){
+    const n = parseInt(bg.slice(1), 16);
+    const lum = (0.299*(n>>16) + 0.587*(n>>8&255) + 0.114*(n&255)) / 255;
+    ROOT.dataset.theme = lum < 0.45 ? 'dark' : 'light';
+    ROOT.style.setProperty('--bg', bg); ROOT.style.setProperty('--accent', ac);
+  }
+  $('tcustom').hidden = mode !== 'custom';
+  const keep = '; path=/; max-age=31536000; SameSite=Strict';
+  document.cookie = 'tarjim_theme=' + mode + keep;
+  document.cookie = 'tarjim_colors=' + bg.slice(1) + '-' + ac.slice(1) + keep;
+}
+$('thememenu').addEventListener('change', applyTheme);
+$('thememenu').addEventListener('input', e=>{ if(e.target.type === 'color') applyTheme(); });
+// header menus close on a click elsewhere or Escape
+document.addEventListener('click', e=>{
+  document.querySelectorAll('details.menu[open]').forEach(m=>{ if(!m.contains(e.target)) m.open = false; });
+});
+document.addEventListener('keydown', e=>{
+  if(e.key === 'Escape') document.querySelectorAll('details.menu[open]').forEach(m=> m.open = false);
+});
 """

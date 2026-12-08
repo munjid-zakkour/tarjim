@@ -86,3 +86,19 @@ def test_burn_language_selector(tmp_path, monkeypatch):
     html = c.get("/").text
     assert 'id="burnsel"' in html
     assert 'value="ar+en"' in html and 'value="en"' in html and 'value=""' in html
+
+
+def test_theme_comes_from_cookies(tmp_path, monkeypatch):
+    c = _client(tmp_path, monkeypatch, {})
+    assert 'data-mode="system" data-theme="system"' in c.get("/", headers={"X-Tarjim-Token": "t"}).text
+    c.cookies.set("tarjim_theme", "dark")
+    assert 'data-theme="dark"' in c.get("/").text
+    c.cookies.set("tarjim_theme", "custom")
+    c.cookies.set("tarjim_colors", "101820-e3c66b")
+    page = c.get("/").text
+    assert 'data-theme="dark" style="--bg:#101820;--accent:#e3c66b"' in page   # dark background -> dark base
+    assert 'value="custom" checked' in page and 'id="tbg" type="color" value="#101820"' in page
+    c.cookies.set("tarjim_colors", '"><script>x</script>')                    # junk -> defaults
+    c.cookies.set("tarjim_theme", "<b>")
+    page = c.get("/").text
+    assert "<script>x" not in page and 'data-theme="system"' in page
