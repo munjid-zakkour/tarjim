@@ -213,6 +213,18 @@ class Orchestrator:
 
         self._stage, self._cancel = _stage, cancel
         stopped = lambda: cancel is not None and cancel.is_set()   # noqa: E731
+        try:
+            return self._finish(job, engine, opts, _prog, _stage, stopped)
+        except Exception as e:  # noqa: BLE001 (an unexpected error must not leave the job running)
+            job.error = f"internal error: {e}"[:500]
+            if job.state in (JobState.DOWNLOADING, JobState.POSTPROCESSING):
+                job.transition(JobState.FAILED)
+            self.store.save(job)
+            return job
+
+    def _finish(self, job: Job, engine, opts: dict, _prog, _stage, stopped) -> Job:
+        """Download, then post-process (subtitles, burn) and set the final state."""
+        cancel = self._cancel
         res: EngineResult = engine.download(job.url, job.out_dir, opts, on_progress=_prog, cancel=cancel)
         job.engine_cmd_redacted = res.cmd_redacted
         if res.ok:
@@ -230,6 +242,7 @@ class Orchestrator:
                         job.error = warning
                 except Exception as e:  # noqa: BLE001 (best-effort: never fail the download)
                     job.error = f"no subtitles generated: {e}"
+            subs_ok = True     # sidecars are only removed once they are in the video
             if (opts.get("burn") or opts.get("_self_mux") or opts.get("auto_burn")
                     or opts.get("dual")) and not stopped():
                 try:
@@ -237,15 +250,17 @@ class Orchestrator:
                     job.files = job.files + added + ([burned] if burned else [])
                     if failed:
                         job.error = failed
+                        subs_ok = False
                 except Exception as e:  # noqa: BLE001 (best-effort post-processing)
                     job.error = f"subtitles failed: {e}"
+                    subs_ok = False
             if main := find_video(job.files):   # downloaded/external tracks, for callers
                 job.files += [str(p) for p in sorted(main.parent.glob(
                     glob.escape(main.stem) + ".*.srt")) if str(p) not in job.files]
             if res.error and res.error not in job.error:   # e.g. a subtitle fetch that failed
                 job.error = "; ".join(filter(None, [job.error, res.error]))
             _western_sidecars(job.files)   # incl. generated tracks
-            if opts.get("file_langs") is not None:
+            if opts.get("file_langs") is not None and subs_ok and not stopped():
                 job.files = _drop_sidecars(job.files, opts["file_langs"])
             self.store.save(job)
             # canceled during post-processing: the download stays, the step is dropped

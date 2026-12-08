@@ -111,3 +111,40 @@ def test_single_byte_subtitles_decode_by_track_language(tmp_path):
     unknown = tmp_path / "m.srt"                                        # no language: Arabic default
     unknown.write_bytes("1\n00:00:01,000 --> 00:00:02,000\nمرحبا\n".encode("cp1256"))
     assert "مرحبا" in subs.read_sub(unknown)
+
+
+def test_failed_burn_keeps_every_srt(tmp_path, monkeypatch):
+    """If the burn fails, the .srt files are the only copy of those subtitles: keep them."""
+    monkeypatch.setattr(burn, "last_ffmpeg_error", lambda: "boom")
+    video = tmp_path / "v [id].mp4"
+    video.write_bytes(b"\0")
+    for lang in ("ar", "en"):
+        (tmp_path / f"v [id].{lang}.srt").write_text(_SRT, encoding="utf-8")
+    monkeypatch.setattr(burn, "burn_subtitles", lambda *a, **kw: False)
+
+    class Eng:
+        name = "fake"
+
+        def download(self, url, out_dir, o, on_progress=None, cancel=None):
+            return EngineResult(ok=True, files=[str(video)])
+
+    orch = Orchestrator(Store(":memory:"), out_dir=str(tmp_path), ytdlp=Eng(), http=Eng())
+    job = orch.run(orch.add("https://x.com/v"), {"burn": True, "file_langs": []})
+    assert "burning failed" in job.error
+    assert len(list(tmp_path.glob("*.srt"))) == 2
+
+
+def test_unexpected_error_fails_the_job_instead_of_leaving_it_running(tmp_path):
+    from tarjim.core.job import JobState
+
+    class Eng:
+        name = "fake"
+
+        def download(self, *a, **kw):
+            raise ValueError("engine bug")
+
+    st = Store(":memory:")
+    orch = Orchestrator(st, out_dir=str(tmp_path), ytdlp=Eng(), http=Eng())
+    job = orch.run(orch.add("https://x.com/v"), {})
+    assert job.state == JobState.FAILED and "engine bug" in job.error
+    assert st.get(job.id).state == JobState.FAILED
