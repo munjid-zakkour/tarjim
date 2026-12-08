@@ -78,7 +78,7 @@ def _build_opts(p: dict, store: Store) -> dict:
         crf=p.get("crf"), max_size=p.get("max_size"), sub_file=sub_file,
         translate=p.get("translate"), max_height=p.get("max_height"),
         clean_subs=p.get("clean_subs"), sub_offset=p.get("sub_offset"),
-        ar_normalize=p.get("ar_normalize"), ar_digits=p.get("ar_digits"),
+        ar_normalize=p.get("ar_normalize"),
         sub_style=(_sub_style(p.get("sub_font"), p.get("sub_size"), p.get("sub_color"),
                               p.get("sub_outline"), p.get("sub_margin"), p.get("outline_colour"),
                               p.get("shadow"), p.get("font_size_top")) or None),
@@ -170,7 +170,6 @@ def get(
     shadow: float | None = typer.Option(None, "--shadow", help="Shadow depth (default 0.6)"),
     sub_margin: int | None = typer.Option(None, "--sub-margin", "--margin-v", help="Bottom margin in px (default 24)"),
     ar_normalize: bool = typer.Option(False, "--ar-normalize", help="Normalize Arabic (tashkeel/tatweel, alef, ، ؛ ؟)"),
-    ar_digits: bool = typer.Option(False, "--ar-digits", help="Convert digits to Arabic-Indic ٠-٩"),
     sub_file: list[str] | None = typer.Option(None, "--sub-file", help="External subtitle [LANG=]PATH_OR_URL (repeatable)"),  # noqa: B008
     translate: str | None = typer.Option(None, "--translate", help="Translate subtitles to LANG offline (argos)"),
     ensure_arabic: bool | None = typer.Option(

@@ -59,10 +59,10 @@ def test_style_and_arabic_opts(tmp_path, monkeypatch):
     c = _client(tmp_path, monkeypatch, seen)
     c.post("/api/jobs", json={"url": "https://x.com/v", "sub_color": "#FF0000",
                               "sub_size": 32, "sub_margin": 40, "sub_outline": 2.0,
-                              "ar_normalize": True, "ar_digits": True},
+                              "ar_normalize": True, "ar_digits": True},  # ar_digits: removed, ignored
            headers={"X-Tarjim-Token": "t"})
     o = seen["opts"]
-    assert o["ar_normalize"] is True and o["ar_digits"] is True
+    assert o["ar_normalize"] is True and "ar_digits" not in o
     s = o["sub_style"]
     assert s["primary_colour"] == "&H000000FF" and s["font_size"] == 32
     assert s["margin_v"] == 40 and s["outline"] == 2.0

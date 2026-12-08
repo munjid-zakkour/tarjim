@@ -18,15 +18,43 @@ def test_ass_colour_hex_name_and_passthrough():
     assert ass_colour("not-a-colour") == "&H00FFFFFF"  # falls back to default primary
 
 
-def test_arabic_digits_and_normalize():
-    assert subs.to_arabic_digits("2024") == "٢٠٢٤"
+def test_western_digits_and_normalize():
+    assert subs.to_western_digits("٢٠٢٤ و۱۲") == "2024 و12"
     assert subs.normalize_arabic("أهلاً") == "اهلا"          # alef unified, tashkeel dropped
     assert subs.normalize_arabic("الــعــربية") == "العربية"  # tatweel removed
 
 
 def test_transform_file_applies_both(tmp_path):
     p = tmp_path / "s.srt"
-    p.write_text("1\n00:00:01,000 --> 00:00:02,000\nأهلاً 2024\n", encoding="utf-8")
-    assert subs.transform_file(p, normalize=True, digits=True)
+    p.write_text("1\n00:00:01,000 --> 00:00:02,000\nأهلاً ٢٠٢٤\n", encoding="utf-8")
+    assert subs.transform_file(p, normalize=True)
     t = p.read_text(encoding="utf-8")
-    assert "اهلا" in t and "٢٠٢٤" in t
+    assert "اهلا" in t and "2024" in t and "٢" not in t
+
+
+def test_downloaded_and_generated_subs_get_western_digits(tmp_path):
+    from tarjim.core.orchestrator import Orchestrator
+    from tarjim.engines.base import EngineResult
+    from tarjim.store import Store
+
+    video = tmp_path / "v [id].mp4"
+    video.write_bytes(b"\0")
+    sidecar = tmp_path / "v [id].ar.srt"
+    sidecar.write_text("1\n00:00:01,000 --> 00:00:02,000\nعام ٢٠٢٤ و۳\n", encoding="utf-8")
+
+    class Eng:
+        name = "fake"
+
+        def download(self, url, out_dir, opts, on_progress=None, cancel=None):
+            return EngineResult(ok=True, files=[str(video)])
+
+    orch = Orchestrator(Store(":memory:"), out_dir=str(tmp_path), ytdlp=Eng(), http=Eng())
+    orch.run(orch.add("https://x.com/v"), {})
+    assert "عام 2024 و3" in sidecar.read_text(encoding="utf-8")
+
+
+def test_cli_has_no_arabic_digits_option():
+    from typer.testing import CliRunner
+
+    from tarjim import cli
+    assert "--ar-digits" not in CliRunner().invoke(cli.app, ["get", "--help"]).output

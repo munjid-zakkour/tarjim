@@ -63,9 +63,8 @@ def _opts_from(data: dict) -> dict:
         opts["burn"] = True
     if data.get("burn_lang"):            # selector "ar"/"en" -> which single language to burn
         opts["burn_lang"] = str(data["burn_lang"])
-    for k in ("ar_normalize", "ar_digits"):
-        if data.get(k):
-            opts[k] = True
+    if data.get("ar_normalize"):
+        opts["ar_normalize"] = True
     style = _style_from(data)
     if style:
         opts["sub_style"] = style
@@ -450,9 +449,8 @@ def create_app(out_dir: str = ".", token: str | None = None,
             opts["dual_burn"] = "ar+en"
         if data.get("burn_lang"):
             opts["burn_lang"] = str(data["burn_lang"])
-        for k in ("ar_normalize", "ar_digits"):
-            if data.get(k):
-                opts[k] = True
+        if data.get("ar_normalize"):
+            opts["ar_normalize"] = True
         style = _style_from(data)
         if style:
             opts["sub_style"] = style

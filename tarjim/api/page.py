@@ -148,7 +148,6 @@ def render_index(token: str, ensure_arabic: bool = False) -> str:
       <label><input id="audio" type="checkbox"> صوت فقط · Audio only</label>
       <label><input id="thumb" type="checkbox"> الصورة المصغّرة · Thumbnail</label>
       <label><input id="arnorm" type="checkbox"> تطبيع عربي · Normalize Arabic</label>
-      <label><input id="ardig" type="checkbox"> أرقام عربية ٠-٩ · Arabic digits</label>
       <label class="sel">الجودة القصوى · Max quality
         <span class="controls">
           <select id="quality">
@@ -171,7 +170,7 @@ def render_index(token: str, ensure_arabic: bool = False) -> str:
         </span>
       </label>
     </div>
-    <div class="preview"><b id="pv">نموذج ترجمة عربية · ١٢٣</b></div>
+    <div class="preview"><b id="pv">نموذج ترجمة عربية · 123</b></div>
   </details>
   <div id="jobs"><div class="empty">لا تنزيلات بعد · No downloads yet</div></div>
 </div>
@@ -274,7 +273,6 @@ function collectOpts(url){
   if($('audio').checked) o.audio = true;
   if($('thumb').checked) o.thumbnail = true;
   if($('arnorm').checked) o.ar_normalize = true;
-  if($('ardig').checked) o.ar_digits = true;
   if($('quality').value) o.max_height = parseInt($('quality').value, 10);
   if($('color').value.toLowerCase() !== '#ffffff') o.sub_color = $('color').value;
   if($('size').value) o.sub_size = parseInt($('size').value, 10);
@@ -283,7 +281,6 @@ function collectOpts(url){
   return o;
 }
 
-const AR = '٠١٢٣٤٥٦٧٨٩';
 function updatePreview(){
   const pv = $('pv');
   const o = parseFloat($('outline').value) || 1.6;
@@ -292,10 +289,9 @@ function updatePreview(){
   pv.style.paddingBottom = ($('margin').value || 24) + 'px';
   const sh = `0 0 ${o}px #000, 0 0 ${o}px #000, 1px 1px .8px #000`;
   pv.style.textShadow = sh;
-  const digits = $('ardig').checked ? AR[1]+AR[2]+AR[3] : '123';
-  pv.textContent = 'نموذج ترجمة عربية · ' + digits;
+  pv.textContent = 'نموذج ترجمة عربية · 123';
 }
-['color','size','outline','margin','ardig'].forEach(id=>{
+['color','size','outline','margin'].forEach(id=>{
   $(id).addEventListener('input', updatePreview);
 });
 updatePreview();
