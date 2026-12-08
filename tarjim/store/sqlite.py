@@ -115,7 +115,7 @@ class Store:
         placeholders = ",".join("?" for _ in _COLS)
         updates = ",".join(f"{c}=excluded.{c}" for c in _COLS if c != "id")
         self.conn.execute(
-            f"INSERT INTO jobs ({','.join(_COLS)}) VALUES ({placeholders}) "
+            f"INSERT INTO jobs ({','.join(_COLS)}) VALUES ({placeholders}) "  # nosec B608 (constant column names, ? params)
             f"ON CONFLICT(id) DO UPDATE SET {updates}",
             [row[c] for c in _COLS],
         )
@@ -129,7 +129,7 @@ class Store:
     def list(self, states: Iterable[JobState | str] | None = None) -> list[Job]:
         if states:
             vals = [s.value if isinstance(s, JobState) else str(s) for s in states]
-            q = f"SELECT * FROM jobs WHERE state IN ({','.join('?' for _ in vals)}) ORDER BY created_at DESC"
+            q = f"SELECT * FROM jobs WHERE state IN ({','.join('?' for _ in vals)}) ORDER BY created_at DESC"  # nosec B608 (? placeholders only)
             rows = self.conn.execute(q, vals).fetchall()
         else:
             rows = self.conn.execute("SELECT * FROM jobs ORDER BY created_at DESC").fetchall()

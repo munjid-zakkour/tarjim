@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import functools
 import os
+import re
 import subprocess
 import sys
 import threading
@@ -144,7 +145,8 @@ def ffprobe_duration(path) -> float | None:
 
 
 def _style_line(name: str, st: dict, size: int, alignment: int, margin_v: int) -> str:
-    return (f"Style: {name},{st['font']},{size},{st['primary_colour']},&H000000FF,"
+    font = re.sub(r"[,\r\n{}\\]", " ", str(st["font"])).strip()[:64] or BUNDLED_FONT  # one ASS field
+    return (f"Style: {name},{font},{size},{st['primary_colour']},&H000000FF,"
             f"{st['outline_colour']},&H64000000,0,0,0,0,100,100,0,0,1,"
             f"{st['outline']},{st['shadow']},{alignment},30,30,{margin_v},1")
 
