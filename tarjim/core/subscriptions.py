@@ -36,19 +36,48 @@ def ytdlp_list_entries(url: str, binary: str = "yt-dlp") -> list[tuple[str, str]
     return entries
 
 
-def ytdlp_formats(url: str, binary: str = "yt-dlp") -> list[int]:
-    """Real video heights this URL offers, highest first (for the quality picker)."""
+def subtitle_tracks(info: dict) -> list[dict]:
+    """Subtitle tracks a video offers, from a yt-dlp info dict: uploaded ones first,
+    then auto-generated captions — the speech-language original, then YouTube's
+    machine translations. Each: {lang, name, auto, translated}."""
+    tracks = [{"lang": lang, "name": (fmts or [{}])[0].get("name") or lang,
+               "auto": False, "translated": False}
+              for lang, fmts in (info.get("subtitles") or {}).items() if lang != "live_chat"]
+    tracks.sort(key=lambda t: (t["lang"].split("-")[0] not in ("ar", "en"), t["lang"]))
+    auto = info.get("automatic_captions") or {}
+    originals = {k[:-5] for k in auto if k.endswith("-orig")}
+    rows = []
+    for lang, fmts in auto.items():
+        if lang.endswith("-orig"):
+            continue
+        name = (fmts or [{}])[0].get("name") or lang
+        rows.append({"lang": lang, "name": name, "auto": True,
+                     "translated": bool(originals) and lang not in originals})
+    rows.sort(key=lambda t: (t["translated"], t["lang"] not in ("ar", "en"), t["lang"]))
+    return tracks + rows
+
+
+def ytdlp_probe(url: str, cookies: str | None = None, binary: str = "yt-dlp") -> dict:
+    """ONE metadata request (no download): title, duration, the real video heights
+    (highest first) and the available subtitle tracks."""
     guard_url(url)
-    argv = engine_args(
-        [binary, "-J", "--no-playlist", "--no-warnings", "--ignore-config"], [url])
-    out = subprocess.run(argv, capture_output=True, text=True, timeout=120)
+    flags = [binary, "-J", "--no-playlist", "--no-warnings", "--ignore-config"]
+    if cookies:
+        flags += ["--cookies-from-browser", str(cookies)]
+    out = subprocess.run(engine_args(flags, [url]), capture_output=True, text=True, timeout=120)
     try:
         info = json.loads(out.stdout)
     except (json.JSONDecodeError, ValueError):
-        return []
+        return {"title": "", "duration": None, "heights": [], "subtitles": []}
     heights = {int(f["height"]) for f in (info.get("formats") or [])
                if f.get("height") and f.get("vcodec") not in (None, "none")}
-    return sorted(heights, reverse=True)
+    return {"title": info.get("title") or "", "duration": info.get("duration"),
+            "heights": sorted(heights, reverse=True), "subtitles": subtitle_tracks(info)}
+
+
+def ytdlp_formats(url: str, binary: str = "yt-dlp") -> list[int]:
+    """Real video heights this URL offers, highest first (for the quality picker)."""
+    return ytdlp_probe(url, binary=binary)["heights"]
 
 
 class SubscriptionManager:
