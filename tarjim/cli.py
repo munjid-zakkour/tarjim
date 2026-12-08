@@ -27,6 +27,7 @@ from .core.batch import (
 )
 from .core.burn import make_style, pick_hwaccel
 from .core.job import JobState
+from .core.lang import is_lang, split_langs
 from .core.orchestrator import Orchestrator
 from .core.subscriptions import SubscriptionManager
 from .engines.base import ProgressEvent
@@ -38,8 +39,6 @@ app = typer.Typer(add_completion=False, help="Tarjim — video + subtitles → M
 def _store() -> Store:
     return Store()
 
-
-_LANG_CODE = re.compile(r"[A-Za-z]{2,3}")   # ISO 639-1/-3, used in sidecar file names
 
 _MODES = {  # vidsub's -m/--mode -> Tarjim options
     "soft": {"subtitles": True, "embed_subs": True},            # selectable track(s)
@@ -93,12 +92,13 @@ def _build_opts(p: dict, store: Store) -> dict:
         opts.update(subtitles=True, embed_subs=True, soft_langs=p["soft_langs"])
     srt = (p.get("srt_langs") or "all").strip().lower()
     if srt != "all":          # the other sidecars are removed after muxing/burning
-        opts["file_langs"] = [] if srt == "none" else [x for x in srt.split(",") if x.strip()]
+        opts["file_langs"] = [] if srt == "none" else split_langs(srt)
     if p.get("gen_langs"):
-        bad = [x for x in p["gen_langs"].split(",") if x.strip() and not _LANG_CODE.fullmatch(x.strip())]
+        codes = split_langs(p["gen_langs"])
+        bad = [x for x in codes if not is_lang(x)]
         if bad:
             raise typer.BadParameter(f"not a language code: {', '.join(bad)}", param_hint="--gen-langs")
-        opts["gen_langs"] = ",".join(x.strip().lower() for x in p["gen_langs"].split(",") if x.strip())
+        opts["gen_langs"] = ",".join(codes)
     if p.get("ensure_arabic") is not None:  # keep an explicit off (unset -> the config default)
         opts["ensure_arabic"] = p["ensure_arabic"]
     archive = p.get("archive")
