@@ -159,7 +159,8 @@ def pyinstaller(tools: Path | None, version: str) -> Path:
             "--add-data", f"{ROOT / 'LICENSE'}{sep}licenses",
             "--collect-submodules", "uvicorn", "--collect-submodules", "tarjim",
             "--exclude-module", "textual", "--exclude-module", "tkinter",
-            "--osx-bundle-identifier", "io.tarjim.app"]
+            "--osx-bundle-identifier", "io.tarjim.app",
+            "--runtime-hook", str(PKG / "rthook_dlls.py")]
     if importlib.util.find_spec("argostranslate"):
         # offline translation; MiniSBD splits sentences, so stanza/torch/spaCy stay out (~700MB)
         args += ["--collect-submodules", "argostranslate", "--collect-all", "minisbd",
