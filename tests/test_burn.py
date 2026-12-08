@@ -420,3 +420,9 @@ def test_last_ffmpeg_error_is_captured(tmp_path):
     assert burn.call_ffmpeg("-f", "lavfi", "-i", "color=s=16x16:d=0.1", "-frames:v", "1",
                         str(tmp_path / "ok.png")) == 0
     assert burn.last_ffmpeg_error() == ""                                   # reset on success
+
+
+def test_fonts_installed_matches_file_stems():
+    stems = {"cairo-regular", "geezapro", "notosansanatolian", "trado", "arial"}
+    assert burn.fonts_installed(burn.ARABIC_FONTS, stems) == ["Cairo", "Geeza Pro", "Traditional Arabic"]
+    assert burn.fonts_installed(burn.LATIN_FONTS, stems) == ["Arial"]   # "Sana" ≠ NotoSans…

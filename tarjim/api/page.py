@@ -78,7 +78,7 @@ details.fine[open]>summary::before{content:"－ "}
 .preview{height:120px;border-radius:12px;background:
   repeating-linear-gradient(45deg,rgba(255,255,255,.03) 0 10px,transparent 10px 20px),linear-gradient(160deg,#3b4a63,#121a28);
  display:flex;align-items:flex-end;justify-content:center;overflow:hidden}
-.preview b{font-family:"Cairo","Geeza Pro",sans-serif;color:#fff;font-size:28px;font-weight:400;padding-bottom:24px;
+.preview b{font-family:Amiri,"Geeza Pro",sans-serif;color:#fff;font-size:28px;font-weight:400;padding-bottom:24px;
  text-align:center;direction:rtl;max-width:92%;text-shadow:0 0 1.6px #000,0 0 1.6px #000,1px 1px .8px #000}
 .preview img{max-width:100%;display:block;margin:auto;border-radius:10px}
 .preview.real{height:auto;background:none}
@@ -242,8 +242,9 @@ def render_index(token: str, ensure_arabic: bool = False) -> str:
             <option value="ar+en">العربية + الإنجليزية · Both</option>
           </select></label>
         <div class="full opts" id="burnstyle" hidden>
-          <label class="opt">الخط · Font <input id="font" type="text" maxlength="64" list="fontlist" placeholder="Amiri" autocomplete="off"></label>
-          <datalist id="fontlist"></datalist>
+          <label class="opt">الخط · Font
+            <select id="font"><option value="">الافتراضي · Default (Amiri)</option><option value="*">اسم آخر… · Other…</option></select></label>
+          <label class="opt" id="fontotherrow" hidden>اسم الخط · Font name <input id="fontother" type="text" maxlength="64" placeholder="Amiri" autocomplete="off"></label>
           <label class="opt">الحجم · Size <input id="size" type="number" min="12" max="72" placeholder="28"></label>
           <label class="opt">اللون · Colour <input id="color" type="color" value="#ffffff"></label>
           <label class="opt">حجم السطر العلوي · Top line <input id="topsize" type="number" min="8" max="200" placeholder="22"></label>
@@ -439,7 +440,8 @@ function collectOpts(url){
 }
 function styleExtra(){
   const o = {};
-  if($('font').value.trim()) o.sub_font = $('font').value.trim();
+  const font = $('font').value === '*' ? $('fontother').value.trim() : $('font').value;
+  if(font) o.sub_font = font;
   if($('ocolor').value.toLowerCase() !== '#000000') o.sub_outline_color = $('ocolor').value;
   if($('shadow').value) o.sub_shadow = parseFloat($('shadow').value);
   if($('topsize').value) o.sub_size_top = parseInt($('topsize').value, 10);
@@ -466,14 +468,32 @@ $('cardbtn').onclick = async ()=>{
   }catch(e){}
   finally{ b.disabled = false; }
 };
+// fonts grouped: installed Arabic, installed Latin (for the English line), then popular free
+// Arabic fonts that are not installed (listed so the user knows what to get; not selectable)
 jget('/api/fonts').then(d=>{
-  const dl = $('fontlist');
-  for(const f of (d && d.fonts) || []){ const o = document.createElement('option'); o.value = f; dl.appendChild(o); }
+  const sel = $('font'), other = sel.querySelector('option[value="*"]');
+  const have = new Set([...(d && d.fonts) || [], ...(d && d.latin) || []]);
+  const group = (label, names, disabled)=>{
+    if(!names.length) return;
+    const g = document.createElement('optgroup'); g.label = label;
+    for(const f of names){
+      const o = document.createElement('option'); o.value = f; o.textContent = f;
+      o.style.fontFamily = `"${f}"`; o.disabled = !!disabled; g.appendChild(o);
+    }
+    sel.insertBefore(g, other);
+  };
+  group('عربية مثبّتة · Arabic, installed', (d && d.fonts) || []);
+  group('لاتينية مثبّتة · Latin, installed', (d && d.latin) || []);
+  group('شائعة غير مثبّتة — من Google Fonts · Popular, not installed',
+        ((d && d.popular) || []).filter(f=> !have.has(f)), true);
 }).catch(()=>{});
+$('font').addEventListener('change', ()=>{ $('fontotherrow').hidden = $('font').value !== '*'; });
 
 function updatePreview(){
   const pv = $('pv');
   const o = parseFloat($('outline').value) || 1.6;
+  const font = $('font').value === '*' ? $('fontother').value.trim() : $('font').value;
+  pv.style.fontFamily = font ? `"${font.replace(/"/g, '')}", "Geeza Pro", sans-serif` : '';
   pv.style.color = $('color').value || '#fff';
   pv.style.fontSize = ($('size').value || 28) + 'px';
   pv.style.paddingBottom = ($('margin').value || 24) + 'px';
@@ -481,7 +501,7 @@ function updatePreview(){
   pv.style.textShadow = sh;
   pv.textContent = 'نموذج ترجمة عربية · 123';
 }
-['color','size','outline','margin'].forEach(id=>{
+['font','fontother','color','size','outline','margin'].forEach(id=>{
   $(id).addEventListener('input', updatePreview);
 });
 updatePreview();
