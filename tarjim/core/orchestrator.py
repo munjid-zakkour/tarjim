@@ -11,7 +11,7 @@ from ..engines import GalleryDlEngine, HttpEngine, TorrentEngine, YtDlpEngine
 from ..engines.base import EngineResult, ProgressEvent
 from ..security import OutsideRoot, guard_url, resolve_within_root
 from ..store import Store
-from .job import Job, JobState
+from .job import Job, JobState, owner_alive
 
 _DIRECT_EXT = {".mp4", ".mkv", ".webm", ".m4a", ".mp3", ".opus", ".flac", ".wav", ".bin", ".ts"}
 _VIDEO_EXT = {".mp4", ".mkv", ".webm", ".mov", ".ts"}
@@ -178,7 +178,7 @@ class Orchestrator:
         guard_url(url, allow_magnet=opts.get("allow_magnet", False) or _is_torrent(url))  # fail fast
         job = Job(url=url, kind=kind, out_dir=self.out_dir,
                   engine=self.select_engine(url, opts).name,
-                  format_sel=opts.get("format_sel", ""))
+                  format_sel=opts.get("format_sel", ""), pid=os.getpid())
         return self.store.save(job)
 
     def run(self, job: Job, opts: dict, on_progress=None, cancel=None) -> Job:
@@ -187,6 +187,7 @@ class Orchestrator:
         # kept for resume/retry; secrets (proxy credentials, tokens) are never stored
         job.opts = {k: v for k, v in opts.items()
                     if not k.startswith("_") and k not in ("proxy", "po_token", "ensure_arabic")}
+        job.pid = os.getpid()
         if needs_self_mux(opts):
             opts = {**opts, "_self_mux": True}
         engine = self.select_engine(job.url, opts)
@@ -467,6 +468,8 @@ class Orchestrator:
     def resume_all(self, opts: dict, on_progress=None) -> list[Job]:
         done = []
         for job in self.store.resumable():
+            if job.pid != os.getpid() and owner_alive(job.pid):
+                continue    # another live process (web server, Laravel queue) is running it
             # reset to a runnable start: failed→queued already allowed; others re-enter via queued
             if job.state in (JobState.PAUSED, JobState.DOWNLOADING, JobState.READY,
                              JobState.PROBING, JobState.POSTPROCESSING):

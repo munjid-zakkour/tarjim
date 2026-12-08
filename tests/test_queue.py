@@ -57,6 +57,22 @@ def test_retry_reruns_with_remembered_opts(tmp_path, monkeypatch):
     assert jid not in ids and r["id"] in ids
 
 
+
+def test_restart_fails_orphans_and_retry_keeps_their_opts(tmp_path, monkeypatch):
+    """A job left "downloading" by a closed server becomes failed on the next start,
+    and Retry re-runs it with its stored opts (the in-memory ones are gone)."""
+    from tarjim.core.job import Job, JobState
+    from tarjim.store import Store
+    with Store(tmp_path / "t.db") as st:
+        old = st.save(Job(url="https://x.com/v", state=JobState.DOWNLOADING, pid=0,
+                          opts={"burn": True, "burn_lang": "ar"}))
+    seen: dict = {}
+    c, _ = _client(tmp_path, monkeypatch, seen)          # the "restarted" server
+    job = next(j for j in c.get("/api/jobs", headers=H).json()["jobs"] if j["id"] == old.id)
+    assert job["state"] == "failed" and "interrupted" in job["error"]
+    c.post(f"/api/jobs/{old.id}/retry", headers=H)
+    assert seen["opts"][-1]["burn"] is True and seen["opts"][-1]["burn_lang"] == "ar"
+
 def test_retry_rejects_a_running_job(tmp_path, monkeypatch):
     c, _ = _client(tmp_path, monkeypatch, {})
     jid = c.post("/api/jobs", json={"url": "https://x.com/v"}, headers=H).json()["id"]

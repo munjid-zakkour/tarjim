@@ -105,3 +105,46 @@ def _run():
 
 if __name__ == "__main__":
     raise SystemExit(_run())
+
+
+def _dead_pid() -> int:
+    import subprocess
+    p = subprocess.Popen([sys.executable, "-c", "pass"])
+    p.wait()
+    return p.pid
+
+
+def test_owner_alive():
+    from tarjim.core.job import owner_alive
+    assert owner_alive(os.getpid())
+    assert not owner_alive(0) and not owner_alive(_dead_pid())
+
+
+def test_fail_orphans_only_touches_dead_owners():
+    """A run that was closed/crashed mid-download leaves the job "downloading" forever;
+    a job another live process is running must be left alone."""
+    with Store(":memory:") as st:
+        orphan = Job(url="https://x/a", state=S.DOWNLOADING, pid=_dead_pid(), progress=40)
+        unowned = Job(url="https://x/b", state=S.QUEUED)            # pid 0: old database
+        live = Job(url="https://x/c", state=S.POSTPROCESSING, pid=os.getpid())
+        done = Job(url="https://x/d", state=S.COMPLETED, pid=_dead_pid())
+        for j in (orphan, unowned, live, done):
+            st.save(j)
+        assert st.fail_orphans() == 2
+        assert st.get(orphan.id).state is S.FAILED and "Retry" in st.get(orphan.id).error
+        assert st.get(unowned.id).state is S.FAILED
+        assert st.get(live.id).state is S.POSTPROCESSING
+        assert st.get(done.id).state is S.COMPLETED
+
+
+def test_old_database_gets_the_pid_column(tmp_path):
+    import sqlite3
+    db = tmp_path / "old.db"
+    with Store(db) as st:
+        st.save(Job(url="https://x/y"))
+    con = sqlite3.connect(db)
+    con.execute("ALTER TABLE jobs DROP COLUMN pid")
+    con.commit()
+    con.close()
+    with Store(db) as st:                      # reopening migrates it
+        assert st.list()[0].pid == 0
