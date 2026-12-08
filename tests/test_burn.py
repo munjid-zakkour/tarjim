@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import shutil
 import subprocess
+import sys
 import types
 from pathlib import Path
 
@@ -35,7 +36,8 @@ def test_ass_filter_expr_requires_complex_shaping():
 @pytest.mark.skipif(not shutil.which("ffmpeg"), reason="needs ffmpeg")
 def test_ass_filter_survives_awkward_folder_names(tmp_path):
     """':', ',', quotes and brackets in the path (Windows 'C:', "Ali's talk [1]") still parse."""
-    d = tmp_path / "C:x, a's [1];b"
+    # Windows forbids ':' in a folder name; its temp path already starts with "C:"
+    d = tmp_path / ("x, a's [1];b" if sys.platform == "win32" else "C:x, a's [1];b")
     d.mkdir()
     ass = d / "s.ass"
     ass.write_text("[Script Info]\nScriptType: v4.00+\n\n[Events]\n"
