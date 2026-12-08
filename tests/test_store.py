@@ -125,14 +125,17 @@ def test_fail_orphans_only_touches_dead_owners():
     a job another live process is running must be left alone."""
     with Store(":memory:") as st:
         orphan = Job(url="https://x/a", state=S.DOWNLOADING, pid=_dead_pid(), progress=40)
-        unowned = Job(url="https://x/b", state=S.QUEUED)            # pid 0: old database
+        unowned = Job(url="https://x/b", state=S.QUEUED, updated_at=1.0)   # pid 0, long quiet
+        recent = Job(url="https://x/e", state=S.DOWNLOADING)        # pid 0, just changed:
+                                                                    # an older Tarjim may run it
         live = Job(url="https://x/c", state=S.POSTPROCESSING, pid=os.getpid())
         done = Job(url="https://x/d", state=S.COMPLETED, pid=_dead_pid())
-        for j in (orphan, unowned, live, done):
+        for j in (orphan, unowned, live, done, recent):
             st.save(j)
         assert st.fail_orphans() == 2
         assert st.get(orphan.id).state is S.FAILED and "Retry" in st.get(orphan.id).error
         assert st.get(unowned.id).state is S.FAILED
+        assert st.get(recent.id).state is S.DOWNLOADING
         assert st.get(live.id).state is S.POSTPROCESSING
         assert st.get(done.id).state is S.COMPLETED
 

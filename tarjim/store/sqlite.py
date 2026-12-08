@@ -142,12 +142,19 @@ class Store:
         """Jobs that were in flight when the app stopped (for `tarjim resume`)."""
         return self.list(states=RESUMABLE)
 
-    def fail_orphans(self) -> int:
+    def fail_orphans(self, quiet_for: float = 6 * 3600) -> int:
         """Jobs left in flight by a process that is gone (the app was closed or crashed
         mid-download) become failed, so Retry can pick them up (.part files resume).
-        Jobs another live process is running (a CLI, the Laravel queue) are left alone."""
+        Jobs another live process is running (a CLI, the Laravel queue) are left alone.
+        A job with no recorded process (made before the pid was kept, e.g. by an older
+        Tarjim still running during an upgrade) counts only once its last state change is
+        ``quiet_for`` old: updated_at moves on transitions only, so this must outlast the
+        longest download or burn. Remove still clears such a job sooner."""
         n = 0
+        stale = time.time() - quiet_for
         for job in self.resumable():
+            if job.pid == 0 and job.updated_at > stale:
+                continue
             if not owner_alive(job.pid):
                 job.state = JobState.FAILED      # any in-flight state; not a normal transition
                 job.speed = job.eta = ""

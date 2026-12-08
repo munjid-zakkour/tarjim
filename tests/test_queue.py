@@ -64,7 +64,7 @@ def test_restart_fails_orphans_and_retry_keeps_their_opts(tmp_path, monkeypatch)
     from tarjim.core.job import Job, JobState
     from tarjim.store import Store
     with Store(tmp_path / "t.db") as st:
-        old = st.save(Job(url="https://x.com/v", state=JobState.DOWNLOADING, pid=0,
+        old = st.save(Job(url="https://x.com/v", state=JobState.DOWNLOADING, pid=0, updated_at=1.0,
                           opts={"burn": True, "burn_lang": "ar"}))
     seen: dict = {}
     c, _ = _client(tmp_path, monkeypatch, seen)          # the "restarted" server
