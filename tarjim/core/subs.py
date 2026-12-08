@@ -82,13 +82,18 @@ _SOUND = re.compile(r"\[[^\[\]\n]{0,60}\]"
                     r"|^[ \t]*\([^()\s]{1,30}(?: [^()\s]{1,30}){0,2}\)[ \t]*$"   # <= 3 words
                     r"|^[ \t-]*\([A-Z][A-Z \-'!.,]{1,40}\)", re.M)
 _HTML = re.compile(r"</?[a-zA-Z][^>]*>")
+# Short religious formulas often sit alone on a line in brackets: content, never a sound cue.
+_HONORIFIC = re.compile(r"\(\s*(?:ﷺ|صلى الله عليه وسلم|عليه السلام|عليها السلام|عليهم السلام"
+                        r"|رضي الله عن(?:ه|ها|هم|هما)|رحم(?:ه|ها|هم) الله|عز وجل|جل جلاله"
+                        r"|سبحانه وتعالى|سبحانه|تعالى)\s*\)")
 
 
 def clean_cues(cues: list[Cue]) -> list[Cue]:
     """Drop sound cues and HTML tags, collapse whitespace, remove emptied cues."""
     out: list[Cue] = []
     for c in cues:
-        t = _SOUND.sub("", _HTML.sub("", c.text))     # per line, before lines are joined
+        t = _SOUND.sub(lambda m: m[0] if _HONORIFIC.search(m[0]) else "",
+                       _HTML.sub("", c.text))     # per line, before lines are joined
         t = re.sub(r"[ \t]+", " ", t.replace("\n", " ")).strip(" -\u200f\u200e")
         if t:
             out.append(Cue(c.start, c.end, t))
