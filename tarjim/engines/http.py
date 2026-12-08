@@ -17,10 +17,16 @@ _UA = "Tarjim/2.0 (+https://tarjim.io)"
 _CHUNK = 1 << 16
 
 
+# mimetypes depends on the OS (Windows doesn't know .mkv), so media types are listed here
+_MEDIA_EXT = {".mp4", ".mkv", ".webm", ".mov", ".m4v", ".avi", ".ts", ".flv", ".wmv", ".mpg",
+              ".mpeg", ".3gp", ".m4a", ".mp3", ".aac", ".opus", ".ogg", ".flac", ".wav",
+              ".srt", ".vtt", ".ass", ".bin"}
+
+
 def _known_ext(name: str) -> str:
     """The name's extension if it is a real file type ('.mp4', '.mkv'), else ''."""
     ext = os.path.splitext(name)[1]
-    return ext if ext and mimetypes.guess_type("x" + ext)[0] else ""
+    return ext if ext and (ext.lower() in _MEDIA_EXT or mimetypes.guess_type("x" + ext)[0]) else ""
 
 
 def _real_ext(content_type: str, head: bytes) -> str:
