@@ -536,7 +536,16 @@ function renderSubs(tracks){
 }
 // live updates via Server-Sent Events (EventSource can't set headers -> token in query)
 const es = new EventSource('/api/events?token=' + encodeURIComponent(TOKEN));
-es.onmessage = (e)=>{ try{ render(JSON.parse(e.data).jobs||[]); }catch(_){} };
+// the first frame lists every job; later frames only what changed / was removed / moved
+const LIVE = new Map(); let ORDER = [];
+es.onmessage = (e)=>{ try{
+  const d = JSON.parse(e.data);
+  if(d.jobs){ LIVE.clear(); d.jobs.forEach(j=> LIVE.set(j.id, j)); ORDER = d.jobs.map(j=> j.id); }
+  (d.changed||[]).forEach(j=>{ if(!LIVE.has(j.id)) ORDER.unshift(j.id); LIVE.set(j.id, j); });
+  (d.removed||[]).forEach(id=>{ LIVE.delete(id); ORDER = ORDER.filter(x=> x!==id); });
+  if(d.order) ORDER = d.order;
+  render(ORDER.map(id=> LIVE.get(id)).filter(Boolean));
+}catch(_){} };
 tick();   // instant first paint while the stream connects
 
 // ---- subtitle editor: review/fix cues, then save or save+burn ----

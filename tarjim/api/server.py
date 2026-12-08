@@ -250,10 +250,25 @@ def _job_dicts(db_path, annotate=None) -> list[dict]:
     return out
 
 
-def _events_payload(db_path, annotate=None) -> str:
-    """One Server-Sent-Events frame: the current job list."""
-    jobs = _job_dicts(db_path, annotate)
-    return "data: " + json.dumps({"jobs": jobs}, ensure_ascii=False) + "\n\n"
+_NOT_SHOWN = ("opts", "engine_cmd_redacted", "pid", "run")   # the page never reads these
+
+
+def _events_frame(db_path, annotate=None, prev: dict | None = None) -> tuple[str | None, dict]:
+    """One Server-Sent-Events frame and the state it leaves. The first frame (``prev`` None)
+    has every job; later ones only the jobs that changed, the removed ids, and the order
+    when it moved (None when nothing did), so a busy list isn't resent every second."""
+    jobs = [{k: v for k, v in d.items() if k not in _NOT_SHOWN} for d in _job_dicts(db_path, annotate)]
+    now = {"order": [j["id"] for j in jobs], "jobs": {j["id"]: j for j in jobs}}
+    if prev is None:
+        msg: dict = {"jobs": jobs}
+    else:
+        msg = {k: v for k, v in {
+            "changed": [j for j in jobs if prev["jobs"].get(j["id"]) != j],
+            "removed": [i for i in prev["jobs"] if i not in now["jobs"]],
+            "order": now["order"] if now["order"] != prev["order"] else None}.items() if v}
+        if not msg:
+            return None, now
+    return "data: " + json.dumps(msg, ensure_ascii=False) + "\n\n", now
 
 
 _LOGIN_PAGE = """<!doctype html><html lang="ar" dir="rtl"><meta charset="utf-8">
@@ -377,11 +392,11 @@ def create_app(out_dir: str = ".", token: str | None = None,
         stopping = getattr(request.app.state, "stopping", lambda: False)
 
         async def gen():
-            last, idle = None, 0
+            state, idle = None, 0
             while not stopping() and not await request.is_disconnected():  # Ctrl+C ends it cleanly
-                frame = await asyncio.to_thread(_events_payload, db_path, _annotate)  # off the event loop
-                if frame != last:              # only push changes: the browser re-renders less
-                    last, idle = frame, 0
+                frame, state = await asyncio.to_thread(_events_frame, db_path, _annotate, state)
+                if frame:                      # only push changes: the browser re-renders less
+                    idle = 0
                     yield frame
                 elif (idle := idle + 1) >= 15:  # keep-alive comment so proxies keep the stream
                     idle = 0
