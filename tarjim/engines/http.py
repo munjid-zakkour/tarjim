@@ -8,7 +8,7 @@ from __future__ import annotations
 import mimetypes
 import os
 from pathlib import Path
-from urllib.request import Request, urlopen
+from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
 
 from ..security import guard_url, sanitize_filename
 from .base import EngineResult, ProgressEvent
@@ -46,6 +46,21 @@ def _real_ext(content_type: str, head: bytes) -> str:
     return ""
 
 
+class _GuardedRedirect(HTTPRedirectHandler):
+    """Each redirect hop passes the same URL guard as the first URL (no ftp:// or file://)."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        guard_url(newurl)
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+def _opener(proxy):
+    handlers = [_GuardedRedirect()]
+    if proxy:   # replaces the environment's proxies, like yt-dlp's --proxy
+        handlers.append(ProxyHandler({"http": str(proxy), "https": str(proxy)}))
+    return build_opener(*handlers)
+
+
 class HttpEngine:
     name = "http"
 
@@ -74,16 +89,15 @@ class HttpEngine:
         headers = {"User-Agent": _UA}
         if pos:
             headers["Range"] = f"bytes={pos}-"
-        opts.get("proxy")  # honored via urllib env if set by caller
 
         try:
             req = Request(safe, headers=headers)
-            with urlopen(req, timeout=opts.get("timeout", 30)) as r:  # nosec B310 (guard_url: http/https only)
-                clen = r.headers.get("Content-Length")
-                total = (int(clen) + pos) if clen else 0
+            with _opener(opts.get("proxy")).open(req, timeout=opts.get("timeout", 30)) as r:  # nosec B310 (guard_url on every hop)
                 # If the server ignored Range (200 not 206), restart cleanly.
                 if pos and getattr(r, "status", 200) == 200:
                     pos = 0
+                clen = r.headers.get("Content-Length")
+                total = (int(clen) + pos) if clen else 0
                 mode = "ab" if pos else "wb"
                 done = pos
                 with open(part, mode) as f:

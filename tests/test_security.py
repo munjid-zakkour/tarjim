@@ -66,6 +66,7 @@ def test_sanitize_adversarial():
     # Arabic & normal names pass through essentially unchanged
     assert sanitize_filename("فيديو عربي.mp4") == "فيديو عربي.mp4"
     assert sanitize_filename("normal name.mkv") == "normal name.mkv"
+    assert sanitize_filename("--output.mp4") == "output.mp4"     # never looks like an option
     # RLO char is stripped
     assert "‮" not in sanitize_filename("‮exe.txt")
     # reserved names get prefixed, not kept
