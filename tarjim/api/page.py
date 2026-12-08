@@ -11,6 +11,7 @@ _CSS = """
 *{box-sizing:border-box;margin:0;padding:0}
 body{font-family:-apple-system,"Segoe UI",system-ui,sans-serif;background:var(--bg);color:var(--text);
  padding:32px;line-height:1.5;min-height:100vh}
+[hidden]{display:none!important}   /* `hidden` must win over display:grid/flex rules */
 .wrap{max-width:760px;margin:0 auto}
 header{display:flex;align-items:center;gap:14px;margin-bottom:6px}
 .mono{width:46px;height:46px;border-radius:11px;background:var(--accent);display:grid;place-items:center}
