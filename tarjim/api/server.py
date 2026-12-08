@@ -374,7 +374,8 @@ def create_app(out_dir: str = ".", token: str | None = None,
             ensure_ar = (st.get_setting("ensure_arabic") or "") in TRUTHY
         return HTMLResponse(render_index(token, ensure_arabic=ensure_ar,
                                          theme=request.cookies.get("tarjim_theme"),
-                                         colors=request.cookies.get("tarjim_colors")))
+                                         colors=request.cookies.get("tarjim_colors"),
+                                         lang=request.cookies.get("tarjim_lang")))
 
     @app.get("/app.js")
     def appjs(request: Request):

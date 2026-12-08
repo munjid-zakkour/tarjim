@@ -2,7 +2,10 @@
 from __future__ import annotations
 
 import html
+import json
 import re
+
+from ..i18n import Translator
 
 _DARK = """--bg:#0E1420;--card:#161E2E;--soft:#1D2638;--line:#2A3346;
  --text:#ECE7DD;--muted:#9AA3B2;--accent:#E3C66B;--gold:#C9A227;--strong:#C9A227;--on-strong:#0E1420;
@@ -76,6 +79,7 @@ input:focus-visible+.rc{outline:2px solid var(--accent);outline-offset:2px}
 .pop label,.pop a{display:flex;align-items:center;gap:8px;padding:6px 9px;border-radius:8px;font-size:13.5px;
  cursor:pointer;color:inherit;text-decoration:none}
 .pop label:hover,.pop a:hover{background:var(--soft)}
+#langmenu .pop{inset-inline-start:auto;inset-inline-end:0}   /* it sits at the end of the bar */
 .pop .sub{border-top:1px solid var(--line);margin-top:4px;padding-top:4px}
 .pop .sub label{justify-content:space-between}
 .pop input[type=color]{width:34px;height:24px;border:1px solid var(--line);border-radius:6px;background:none}
@@ -187,17 +191,16 @@ FAVICON_SVG = ('<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" v
                '<circle cx="46" cy="47.6" r="2.1" fill="#0E1420" opacity=".55"/></svg>')
 
 
-_THEMES = (("system", "حسب النظام · System"), ("light", "فاتح · Light"),
-           ("dark", "داكن · Dark"), ("custom", "مخصّص · Custom"))
+_THEMES = ("system", "light", "dark", "custom")
 _DEFAULT_COLORS = ("#f6f1e7", "#9c6b2e")
 _THEME_ICON = ('<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/>'
                '<path d="M12 3.5a8.5 8.5 0 0 0 0 17z" fill="currentColor"/></svg>')
 
 
-def _theme(mode: str | None, colors: str | None) -> tuple[str, str]:
+def _theme(mode: str | None, colors: str | None, T) -> tuple[str, str]:
     """(attributes for <html>, the theme menu) from the tarjim_theme / tarjim_colors cookies,
     so the page is drawn in its theme from the first paint (no inline script under the CSP)."""
-    mode = mode if mode in dict(_THEMES) else "system"
+    mode = mode if mode in _THEMES else "system"
     m = re.fullmatch(r"([0-9a-fA-F]{6})-([0-9a-fA-F]{6})", colors or "")
     bg, accent = (f"#{m[1]}", f"#{m[2]}") if m else _DEFAULT_COLORS
     attrs = f'data-mode="{mode}" data-theme="{mode}"'
@@ -206,155 +209,179 @@ def _theme(mode: str | None, colors: str | None) -> tuple[str, str]:
         lum = (0.299 * (n >> 16) + 0.587 * (n >> 8 & 255) + 0.114 * (n & 255)) / 255
         attrs = (f'data-mode="custom" data-theme="{"dark" if lum < 0.45 else "light"}" '
                  f'style="--bg:{bg};--accent:{accent}"')
-    radios = "".join(f'<label><input type="radio" name="theme" value="{v}"{" checked" * (v == mode)}> {t}</label>'
-                     for v, t in _THEMES)
-    menu = (f'<details class="menu" id="thememenu"><summary class="link" title="المظهر · Theme" '
-            f'aria-label="المظهر · Theme">{_THEME_ICON}</summary><div class="pop">{radios}'
+    radios = "".join(f'<label><input type="radio" name="theme" value="{v}"{" checked" * (v == mode)}> '
+                     f'{T("web.theme." + v)}</label>' for v in _THEMES)
+    menu = (f'<details class="menu" id="thememenu"><summary class="link" title="{T("web.theme")}" '
+            f'aria-label="{T("web.theme")}">{_THEME_ICON}</summary><div class="pop">{radios}'
             f'<div class="sub" id="tcustom"{"" if mode == "custom" else " hidden"}>'
-            f'<label>الخلفية · Background <input id="tbg" type="color" value="{bg}"></label>'
-            f'<label>اللون المميّز · Accent <input id="tac" type="color" value="{accent}"></label></div>'
+            f'<label>{T("web.theme.bg")} <input id="tbg" type="color" value="{bg}"></label>'
+            f'<label>{T("web.theme.accent")} <input id="tac" type="color" value="{accent}"></label></div>'
             '</div></details>')
     return attrs, menu
 
 
+# each language named in itself, in the order the menu shows them
+LANGUAGES = (("ar", "العربية"), ("en", "English"), ("zh-Hans", "中文（简体）"), ("es", "Español"),
+             ("fr", "Français"), ("tr", "Türkçe"), ("de", "Deutsch"))
+_LANG_ICON = ('<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/>'
+              '<path d="M3.5 12h17M12 3.5c2.5 2.6 3.6 5.4 3.6 8.5s-1.1 5.9-3.6 8.5c-2.5-2.6-3.6-5.4-3.6-8.5'
+              's1.1-5.9 3.6-8.5z"/></svg>')
+
+
 def render_index(token: str, ensure_arabic: bool = False, theme: str | None = None,
-                 colors: str | None = None) -> str:
+                 colors: str | None = None, lang: str | None = None) -> str:
+    """The page in ``lang`` (the tarjim_lang cookie; Arabic by default). Labels come from the
+    shared i18n catalogs (web.* keys); the JS gets its strings as a JSON block, not a script."""
+    lang = lang if lang in dict(LANGUAGES) else "ar"
+    tr = Translator(lang)
+
+    def T(key: str) -> str:
+        return html.escape(tr.t(key), quote=True)
     tok = html.escape(token, quote=True)
     checked = " checked" if ensure_arabic else ""
-    theme_attrs, theme_menu = _theme(theme, colors)
+    theme_attrs, theme_menu = _theme(theme, colors, T)
+    strings = {k: tr.t(k) for k in tr._load("en") if k.startswith(("web.", "state.", "action."))}
+    js_strings = json.dumps(strings, ensure_ascii=False).replace("<", "\\u003c")
+    langs = "".join(f'<label><input type="radio" name="lang" value="{c}"{" checked" * (c == lang)}> '
+                    f'<span lang="{c}">{n}</span></label>' for c, n in LANGUAGES)
+    lang_menu = (f'<details class="menu" id="langmenu"><summary class="link" title="{T("web.lang")}" '
+                 f'aria-label="{T("web.lang")}">{_LANG_ICON}</summary><div class="pop">{langs}</div></details>')
+    rtl = "rtl" if lang == "ar" else "ltr"
+    other_name = "Tarjim" if lang == "ar" else "ترجِم"
     return f"""<!DOCTYPE html>
-<html lang="ar" dir="rtl" {theme_attrs}><head><meta charset="utf-8">
+<html lang="{lang}" dir="{rtl}" {theme_attrs}><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="tarjim-token" content="{tok}">
 <link rel="icon" type="image/svg+xml" href="/favicon.svg">
 <title>Tarjim — ترجِم</title>
 <style>{_CSS}</style></head>
 <body><div class="wrap">
-  <nav><div class="mono">{_MARK}</div><span class="name serif">ترجِم <span class="en">Tarjim</span></span>{theme_menu}<span class="sp"></span>
-    <button type="button" id="quit" class="link" title="أوقف ترجِم (تُستأنف التنزيلات عند التشغيل التالي) · Stop Tarjim (downloads resume next time)">إيقاف ترجِم · Quit</button></nav>
+  <nav><div class="mono">{_MARK}</div><span class="name serif">{T('app.title')} <span class="en">{other_name}</span></span>{theme_menu}<span class="sp"></span>
+    {lang_menu}<button type="button" id="quit" class="link" title="{T('web.quit.title')}">{T('web.quit')}</button></nav>
   <section class="hero">
-    <h1 class="serif">ماذا نُنزّل اليوم؟</h1>
-    <p>ألصق رابطًا، ونُحضر الفيديو بترجمة عربية متقنة · <span class="en">Paste a link, get it with Arabic subtitles</span></p>
+    <h1 class="serif">{T('web.hero')}</h1>
+    <p>{T('web.hero.sub')}</p>
   </section>
   <div class="box">
-    <select id="kind" title="نوع المهمة · Job type">
-      <option value="single">فيديو · Video</option>
-      <option value="playlist">قائمة تشغيل · Playlist</option>
-      <option value="batch">دفعة روابط · Batch</option>
-      <option value="course">دورة (JSON) · Course</option>
+    <select id="kind" title="{T('web.kind')}">
+      <option value="single">{T('web.kind.single')}</option>
+      <option value="playlist">{T('web.kind.playlist')}</option>
+      <option value="batch">{T('web.kind.batch')}</option>
+      <option value="course">{T('web.kind.course')}</option>
     </select>
-    <input id="url" type="text" placeholder="ألصق رابط فيديو… / Paste a URL…" dir="ltr" aria-label="الرابط · URL">
-    <button id="go">تنزيل</button>
+    <input id="url" type="text" placeholder="{T('web.url.ph')}" dir="ltr" aria-label="{T('web.url')}">
+    <button id="go">{T('action.download')}</button>
   </div>
   <div class="multi" id="multi" hidden>
     <textarea id="multitext" placeholder="https://…&#10;https://…"></textarea>
     <div class="row">
-      <span id="plrow"><label>الحدّ · Limit <input id="limit" type="number" min="1" max="500"></label>
-        <label><input id="reverse" type="checkbox"> عكس الترتيب · Reverse</label></span>
-      <label><input id="number" type="checkbox"> ترقيم الملفات (01 - …) · Number files</label>
-      <label>يبدأ من · Start <input id="startnum" type="number" min="0" value="1"></label>
+      <span id="plrow"><label>{T('web.limit')} <input id="limit" type="number" min="1" max="500"></label>
+        <label><input id="reverse" type="checkbox"> {T('web.reverse')}</label></span>
+      <label><input id="number" type="checkbox"> {T('web.number')}</label>
+      <label>{T('web.start')} <input id="startnum" type="number" min="0" value="1"></label>
     </div>
   </div>
   <div class="hint"><span id="found"></span>
-    <button type="button" id="probe" class="link" title="افحص الجودات والترجمات المتاحة قبل التنزيل · List qualities and subtitles before downloading">فحص الرابط · Probe</button></div>
+    <button type="button" id="probe" class="link" title="{T('web.probe.title')}">{T('web.probe')}</button></div>
 
-  <div class="recipes" id="preset" role="radiogroup" aria-label="إعداد جاهز · Preset">
-    <label><input type="radio" name="preset" value="" checked><span class="rc"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></svg><b>كما أختار</b><span>بلا إعداد · My options</span></span></label>
-    <label><input type="radio" name="preset" value="share"><span class="rc"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="18" cy="5" r="2.5"/><circle cx="6" cy="12" r="2.5"/><circle cx="18" cy="19" r="2.5"/><path d="M8.2 10.8l7.6-4.4M8.2 13.2l7.6 4.4"/></svg><b>للمشاركة</b><span>share · 1080p</span></span></label>
-    <label><input type="radio" name="preset" value="archive"><span class="rc"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="5" rx="1"/><path d="M5 9v10a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V9M10 13h4"/></svg><b>للأرشيف</b><span>archive · أعلى جودة</span></span></label>
-    <label><input type="radio" name="preset" value="social"><span class="rc"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M7 15h6M15 15h2"/></svg><b>للتواصل</b><span>social · محروقة</span></span></label>
-    <label><input type="radio" name="preset" value="whatsapp"><span class="rc"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="2.5" width="10" height="19" rx="2"/><path d="M11 18.5h2"/></svg><b>واتساب</b><span>whatsapp · ≤64MB</span></span></label>
-    <label><input type="radio" name="preset" value="study"><span class="rc"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5.5c3-1.3 6-1.3 9 .5 3-1.8 6-1.8 9-.5V19c-3-1.3-6-1.3-9 .5-3-1.8-6-1.8-9-.5z"/><path d="M12 6v13.5"/></svg><b>للدراسة</b><span>study · مسار + محروقة</span></span></label>
-    <label><input type="radio" name="preset" value="coursera"><span class="rc"><svg class="ic glow" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 6a5 5 0 0 0-3 9c.6.5 1 1.2 1 2h4c0-.8.4-1.5 1-2a5 5 0 0 0-3-9zM10 20h4"/><path class="ray" d="M12 1.8v1.6M4.4 4.7l1.1 1.1M19.6 4.7l-1.1 1.1M2.3 11H3.9M20.1 11h1.6"/></svg><b>دورات</b><span>محاضرات <bdi dir="ltr">ar+en</bdi> · Courses</span></span></label>
+  <div class="recipes" id="preset" role="radiogroup" aria-label="{T('web.preset')}">
+    <label><input type="radio" name="preset" value="" checked><span class="rc"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></svg><b>{T('web.p.mine')}</b><span>{T('web.p.mine.sub')}</span></span></label>
+    <label><input type="radio" name="preset" value="share"><span class="rc"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="18" cy="5" r="2.5"/><circle cx="6" cy="12" r="2.5"/><circle cx="18" cy="19" r="2.5"/><path d="M8.2 10.8l7.6-4.4M8.2 13.2l7.6 4.4"/></svg><b>{T('web.p.share')}</b><span>1080p</span></span></label>
+    <label><input type="radio" name="preset" value="archive"><span class="rc"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="5" rx="1"/><path d="M5 9v10a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V9M10 13h4"/></svg><b>{T('web.p.archive')}</b><span>{T('web.p.archive.sub')}</span></span></label>
+    <label><input type="radio" name="preset" value="social"><span class="rc"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M7 15h6M15 15h2"/></svg><b>{T('web.p.social')}</b><span>{T('web.p.social.sub')}</span></span></label>
+    <label><input type="radio" name="preset" value="whatsapp"><span class="rc"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="2.5" width="10" height="19" rx="2"/><path d="M11 18.5h2"/></svg><b>{T('web.p.whatsapp')}</b><span>≤64MB</span></span></label>
+    <label><input type="radio" name="preset" value="study"><span class="rc"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5.5c3-1.3 6-1.3 9 .5 3-1.8 6-1.8 9-.5V19c-3-1.3-6-1.3-9 .5-3-1.8-6-1.8-9-.5z"/><path d="M12 6v13.5"/></svg><b>{T('web.p.study')}</b><span>{T('web.p.study.sub')}</span></span></label>
+    <label><input type="radio" name="preset" value="coursera"><span class="rc"><svg class="ic glow" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 6a5 5 0 0 0-3 9c.6.5 1 1.2 1 2h4c0-.8.4-1.5 1-2a5 5 0 0 0-3-9zM10 20h4"/><path class="ray" d="M12 1.8v1.6M4.4 4.7l1.1 1.1M19.6 4.7l-1.1 1.1M2.3 11H3.9M20.1 11h1.6"/></svg><b>{T('web.p.courses')}</b><span>{T('web.p.courses.sub')} <bdi dir="ltr">ar+en</bdi></span></span></label>
   </div>
 
   <p class="sentence" id="summary" aria-live="polite"></p>
 
   <details class="fine">
-    <summary>ضبط دقيق · Fine-tune</summary>
+    <summary>{T('web.fine')}</summary>
     <div class="groups">
-      <div class="grp"><h3>الترجمة · SUBTITLES</h3><div class="opts">
-        <label class="opt full"><input id="ar" type="checkbox"{checked}> ترجمة عربية تلقائية — تُترجَم الموجودة، وإن لم توجد تُستخرج من الصوت · Auto Arabic (translate, or transcribe if none)</label>
-        <label class="opt">لغات أخرى · Also generate <input id="genl" type="text" maxlength="40" placeholder="fr,tr" dir="ltr" autocomplete="off"></label>
-        <label class="opt"><input id="embed" type="checkbox"> داخل الفيديو أيضًا (مسار) · Also as a track</label>
+      <div class="grp"><h3>{T('web.g.subs')}</h3><div class="opts">
+        <label class="opt full"><input id="ar" type="checkbox"{checked}> {T('web.o.ar')}</label>
+        <label class="opt">{T('web.o.genl')} <input id="genl" type="text" maxlength="40" placeholder="fr,tr" dir="ltr" autocomplete="off"></label>
+        <label class="opt"><input id="embed" type="checkbox"> {T('web.o.embed')}</label>
         <div class="subs full" id="subs" hidden>
-          <h4>الترجمات المتاحة — اختر مكان كل ترجمة · Available subtitles — choose where each one goes</h4>
+          <h4>{T('web.o.subs.h')}</h4>
           <div class="rows" id="subrows"></div>
         </div>
-        <label class="opt"><input id="clean" type="checkbox"> تنظيف النص · Clean text</label>
-        <label class="opt"><input id="arnorm" type="checkbox"> تطبيع العربية · Normalize Arabic</label>
-        <label class="opt">إزاحة التوقيت (ث) · Offset s <input id="offset" type="number" step="0.1" placeholder="0"></label>
+        <label class="opt"><input id="clean" type="checkbox"> {T('web.o.clean')}</label>
+        <label class="opt"><input id="arnorm" type="checkbox"> {T('web.o.arnorm')}</label>
+        <label class="opt">{T('web.o.offset')} <input id="offset" type="number" step="0.1" placeholder="0"></label>
       </div></div>
-      <div class="grp"><h3>الحرق على الصورة · BURN-IN</h3><div class="opts">
-        <label class="opt full">الترجمة المحروقة · Burn
+      <div class="grp"><h3>{T('web.g.burn')}</h3><div class="opts">
+        <label class="opt full">{T('web.o.burn')}
           <select id="burnsel">
-            <option value="">بلا · None</option>
-            <option value="ar">العربية · Arabic</option>
-            <option value="en">الإنجليزية · English</option>
-            <option value="ar+en">العربية + الإنجليزية · Both</option>
+            <option value="">{T('web.none')}</option>
+            <option value="ar">{T('web.l.ar')}</option>
+            <option value="en">{T('web.l.en')}</option>
+            <option value="ar+en">{T('web.l.both')}</option>
           </select></label>
         <div class="full opts" id="burnstyle" hidden>
-          <label class="opt">الخط · Font
-            <select id="font"><option value="">الافتراضي · Default (Amiri)</option><option value="*">اسم آخر… · Other…</option></select></label>
-          <label class="opt" id="fontotherrow" hidden>اسم الخط · Font name <input id="fontother" type="text" maxlength="64" placeholder="Amiri" autocomplete="off"></label>
-          <label class="opt">الحجم · Size <input id="size" type="number" min="12" max="72" placeholder="28"></label>
-          <label class="opt">اللون · Colour <input id="color" type="color" value="#ffffff"></label>
-          <label class="opt">حجم السطر العلوي · Top line <input id="topsize" type="number" min="8" max="200" placeholder="22"></label>
-          <label class="opt">سُمك الحدّ · Outline <input id="outline" type="number" min="0" max="6" step="0.2" placeholder="1.6"></label>
-          <label class="opt">لون الحدّ · Outline colour <input id="ocolor" type="color" value="#000000"></label>
-          <label class="opt">الظل · Shadow <input id="shadow" type="number" min="0" max="10" step="0.5" placeholder="0"></label>
-          <label class="opt">الهامش السفلي · Margin <input id="margin" type="number" min="0" max="120" placeholder="24"></label>
+          <label class="opt">{T('web.o.font')}
+            <select id="font"><option value="">{T('web.o.font.default')}</option><option value="*">{T('web.o.font.other')}</option></select></label>
+          <label class="opt" id="fontotherrow" hidden>{T('web.o.font.name')} <input id="fontother" type="text" maxlength="64" placeholder="Amiri" autocomplete="off"></label>
+          <label class="opt">{T('web.o.size')} <input id="size" type="number" min="12" max="72" placeholder="28"></label>
+          <label class="opt">{T('web.o.color')} <input id="color" type="color" value="#ffffff"></label>
+          <label class="opt">{T('web.o.topsize')} <input id="topsize" type="number" min="8" max="200" placeholder="22"></label>
+          <label class="opt">{T('web.o.outline')} <input id="outline" type="number" min="0" max="6" step="0.2" placeholder="1.6"></label>
+          <label class="opt">{T('web.o.ocolor')} <input id="ocolor" type="color" value="#000000"></label>
+          <label class="opt">{T('web.o.shadow')} <input id="shadow" type="number" min="0" max="10" step="0.5" placeholder="0"></label>
+          <label class="opt">{T('web.o.margin')} <input id="margin" type="number" min="0" max="120" placeholder="24"></label>
           <div class="preview full"><b id="pv">نموذج ترجمة عربية · 123</b><img id="card" alt="" hidden></div>
-          <span class="opt full"><button type="button" id="cardbtn" class="btn">معاينة بالحرق الحقيقي · Real burn preview</button></span>
+          <span class="opt full"><button type="button" id="cardbtn" class="btn">{T('web.o.card')}</button></span>
         </div>
       </div></div>
-      <div class="grp"><h3>الملف · OUTPUT</h3><div class="opts">
-        <label class="opt">الجودة · Quality
+      <div class="grp"><h3>{T('web.g.out')}</h3><div class="opts">
+        <label class="opt">{T('web.o.quality')}
           <select id="quality">
-            <option value="">أفضل المتاح · Best</option>
+            <option value="">{T('web.o.best')}</option>
             <option value="2160">2160p (4K)</option>
             <option value="1440">1440p</option>
             <option value="1080">1080p</option>
             <option value="720">720p</option>
             <option value="480">480p</option>
-            <option value="audio">صوت فقط · Audio only</option>
+            <option value="audio">{T('web.o.audio')}</option>
           </select></label>
-        <label class="opt">مقطع · Clip <input id="clip" type="text" maxlength="40" placeholder="0:30-1:45" dir="ltr"></label>
-        <label class="opt">اسم الملف · File name <input id="fname" type="text" maxlength="200" placeholder="%(title)s" autocomplete="off"></label>
+        <label class="opt">{T('web.o.clip')} <input id="clip" type="text" maxlength="40" placeholder="0:30-1:45" dir="ltr"></label>
+        <label class="opt">{T('web.o.fname')} <input id="fname" type="text" maxlength="200" placeholder="%(title)s" autocomplete="off"></label>
         <label class="opt">SponsorBlock
           <select id="sponsor">
-            <option value="">بلا · Off</option>
-            <option value="mark">تعليم المقاطع · Mark chapters</option>
-            <option value="remove">حذف المقاطع · Remove segments</option>
+            <option value="">{T('web.off')}</option>
+            <option value="mark">{T('web.o.sb.mark')}</option>
+            <option value="remove">{T('web.o.sb.remove')}</option>
           </select></label>
-        <label class="opt"><input id="thumb" type="checkbox"> تضمين الصورة المصغّرة · Embed thumbnail</label>
-        <label class="opt"><input id="archive" type="checkbox"> تخطّي ما نُزّل سابقًا · Skip downloaded</label>
+        <label class="opt"><input id="thumb" type="checkbox"> {T('web.o.thumb')}</label>
+        <label class="opt"><input id="archive" type="checkbox"> {T('web.o.archive')}</label>
       </div></div>
-      <details class="grp more"><summary><h3>متقدّم · ADVANCED</h3></summary><div class="opts">
-        <label class="opt">الحجم الأقصى MB · Max size <input id="maxsize" type="number" min="1" placeholder="64"></label>
-        <label class="opt">جودة الترميز CRF · Quality <input id="crf" type="number" min="0" max="51" placeholder="18"></label>
-        <label class="opt"><input id="hw" type="checkbox"> ترميز بالعتاد · Hardware encode</label>
-        <label class="opt">مسارات ثنائية مدمجة · Merged dual tracks <input id="dual" type="text" maxlength="40" placeholder="ar+en,ar+fr" dir="ltr" autocomplete="off"></label>
+      <details class="grp more"><summary><h3>{T('web.g.adv')}</h3></summary><div class="opts">
+        <label class="opt">{T('web.o.maxsize')} <input id="maxsize" type="number" min="1" placeholder="64"></label>
+        <label class="opt">{T('web.o.crf')} <input id="crf" type="number" min="0" max="51" placeholder="18"></label>
+        <label class="opt"><input id="hw" type="checkbox"> {T('web.o.hw')}</label>
+        <label class="opt">{T('web.o.dual')} <input id="dual" type="text" maxlength="40" placeholder="ar+en,ar+fr" dir="ltr" autocomplete="off"></label>
       </div></details>
     </div>
   </details>
 
-  <div class="sec"><h2 class="serif">تنزيلاتك</h2><span class="en">Your downloads</span><span class="sp"></span>
-    <button type="button" id="clearfin" class="link" hidden>مسح المنتهية · Clear finished</button></div>
-  <div id="jobs"><div class="empty">لا تنزيلات بعد · No downloads yet</div></div>
+  <div class="sec"><h2 class="serif">{T('web.jobs')}</h2><span class="sp"></span>
+    <button type="button" id="clearfin" class="link" hidden>{T('web.clearfin')}</button></div>
+  <div id="jobs"><div class="empty">{T('web.empty')}</div></div>
 </div>
 <div class="editor" id="editor" hidden>
   <div class="ed-box">
-    <div class="ed-head"><b class="serif">راجع الترجمة · Edit subtitles</b>
+    <div class="ed-head"><b class="serif">{T('web.ed.title')}</b>
       <select id="edsel"></select>
-      <button class="btn sp" id="edclose">إغلاق · Close</button></div>
+      <button class="btn sp" id="edclose">{T('web.close')}</button></div>
     <div class="ed-body" id="edbody"></div>
     <div class="ed-foot">
-      <button class="btn dark" id="edsave">حفظ · Save</button>
-      <button class="btn" id="edburn">حفظ وحرق · Save &amp; burn</button>
+      <button class="btn dark" id="edsave">{T('web.save')}</button>
+      <button class="btn" id="edburn">{T('web.saveburn')}</button>
     </div>
   </div>
 </div>
+<script type="application/json" id="i18n">{js_strings}</script>
 <script src="/app.js"></script></body></html>"""
 
 
@@ -363,10 +390,13 @@ APP_JS = r"""
 const TOKEN = document.querySelector('meta[name=tarjim-token]').content;
 const H = {'X-Tarjim-Token': TOKEN, 'Content-Type': 'application/json'};
 const $ = (id) => document.getElementById(id);
-const STATE_AR = {queued:'في الانتظار',probing:'جارٍ الفحص',ready:'جاهز',downloading:'يُنزّل',
-  paused:'متوقّف',postprocessing:'المعالجة النهائية',completed:'اكتمل',failed:'فشل',canceled:'أُلغي'};
+// strings in the page's language, rendered by the server into a JSON block (no inline script)
+const L = JSON.parse($('i18n').textContent);
+const T = (k, p) => (L[k] || k).replace(/\{(\w+)\}/g, (_, n) => (p && p[n] != null) ? p[n] : '');
+// the same for HTML: the template is escaped, the parameters are already HTML
+const TH = (k, p) => esc(L[k] || k).replace(/\{(\w+)\}/g, (_, n) => (p && p[n] != null) ? p[n] : '');
 const ACTIVE = ['downloading','probing','ready','paused','queued','postprocessing'];
-const STAGES = ['فحص','تنزيل','معالجة','جاهز'];
+const STAGES = ['web.st.probe','web.st.download','web.st.process','web.st.ready'].map(k=> T(k));
 const STAGE = {queued:0, probing:0, ready:1, downloading:1, postprocessing:2, completed:3};
 
 async function jget(p){ const r = await fetch(p,{headers:H}); return r.json(); }
@@ -385,7 +415,7 @@ function meta(j){
 
 function render(jobs){
   const box = $('jobs');
-  if(!jobs.length){ box.innerHTML='<div class="empty">لا تنزيلات بعد · No downloads yet</div>'; return; }
+  if(!jobs.length){ box.innerHTML='<div class="empty">'+TH('web.empty')+'</div>'; return; }
   const TERMINAL = ['completed','failed','canceled'];
   $('clearfin').hidden = !jobs.some(j=> TERMINAL.includes(j.state));
   box.innerHTML = jobs.map(j=>{
@@ -395,9 +425,9 @@ function render(jobs){
     const done = j.state==='completed';
     const failed = j.state==='failed' || j.state==='canceled';
     const pct = done ? 100 : Math.round(j.progress||0);
-    let st = STATE_AR[j.state]||j.state;
-    if(paused) st = 'موقوف عند <bdi dir="ltr">'+pct+'%</bdi> · Paused';
-    else if(waiting) st = 'في الطابور · Queued #'+j.pos;
+    let st = L['state.'+j.state] ? TH('state.'+j.state) : esc(j.state);
+    if(paused) st = TH('web.paused_at', {pct: '<bdi dir="ltr">'+pct+'%</bdi>'});
+    else if(waiting) st = TH('web.queued_n', {n: esc(j.pos)});
     const ring = done ? ['ok','✓'] : failed ? ['bad','!'] : paused ? ['wait','⏸']
       : waiting ? ['wait','#'+esc(j.pos)] : ['', pct+'%'];
     // the stages the job's own state tells apart (no per-step data from the server)
@@ -406,7 +436,7 @@ function render(jobs){
       ? `<div class="steps">${STAGES.map((s,i)=>`<span class="${i<at?'d':i===at?'c':''}">${s}</span>`).join('')}</div>` : '';
     const files = (done && (j.files||[]).length)
       ? j.files.map(f=>`<span class="file">${esc(base(f))}</span>`).join('') : '';
-    const info = j.burning ? esc(j.burn_info||'جارٍ الحرق… · Burning…')
+    const info = j.burning ? esc(j.burn_info||T('web.burning'))
       : active ? `<span class="m">${meta(j)}</span> ${st}` : files ? '' : st;
     const title = j.title || (done && (j.files||[]).length ? base(j.files[0]) : j.url);
     // token in the query: an <img> can't send the header (as with the live-updates stream)
@@ -419,14 +449,14 @@ function render(jobs){
       ${steps}
       ${j.error?`<div class="err">${esc(j.error)}</div>`:''}
       <div class="jm">${files}<span>${info}</span><span class="sp"></span>
-        ${j.burning?`<button class="btn" data-burnx="${esc(j.id)}">إلغاء الحرق · Stop burn</button>`
-          : done?`<button class="btn dark" data-ed="${esc(j.id)}">✎ راجع الترجمة · Subtitles</button>`:''}
-        ${waiting?`<button class="btn" data-up="${esc(j.id)}" title="قدّم · Earlier">▲</button><button class="btn" data-down="${esc(j.id)}" title="أخّر · Later">▼</button>`:''}
-        ${paused?`<button class="btn dark" data-resume="${esc(j.id)}">▶ استئناف · Resume</button>`:''}
-        ${(active||waiting)?`<button class="btn" data-pause="${esc(j.id)}">⏸ إيقاف · Pause</button>`:''}
-        ${failed?`<button class="btn dark" data-retry="${esc(j.id)}">↻ إعادة · Retry</button>`:''}
-        ${terminal?`<button class="btn" data-rm="${esc(j.id)}">إزالة · Remove</button>`:''}
-        ${(active||waiting||paused)?`<button class="btn" data-id="${esc(j.id)}">إلغاء · Cancel</button>`:''}</div>
+        ${j.burning?`<button class="btn" data-burnx="${esc(j.id)}">${TH('web.stopburn')}</button>`
+          : done?`<button class="btn dark" data-ed="${esc(j.id)}">✎ ${TH('web.edsubs')}</button>`:''}
+        ${waiting?`<button class="btn" data-up="${esc(j.id)}" title="${TH('web.earlier')}">▲</button><button class="btn" data-down="${esc(j.id)}" title="${TH('web.later')}">▼</button>`:''}
+        ${paused?`<button class="btn dark" data-resume="${esc(j.id)}">▶ ${TH('action.resume')}</button>`:''}
+        ${(active||waiting)?`<button class="btn" data-pause="${esc(j.id)}">⏸ ${TH('action.pause')}</button>`:''}
+        ${failed?`<button class="btn dark" data-retry="${esc(j.id)}">↻ ${TH('web.retry')}</button>`:''}
+        ${terminal?`<button class="btn" data-rm="${esc(j.id)}">${TH('action.remove')}</button>`:''}
+        ${(active||waiting||paused)?`<button class="btn" data-id="${esc(j.id)}">${TH('action.cancel')}</button>`:''}</div>
     </article>`;
   }).join('');
   box.querySelectorAll('[data-id]').forEach(b=> b.onclick=()=> jpost('/api/jobs/'+b.dataset.id+'/cancel'));
@@ -534,9 +564,9 @@ jget('/api/fonts').then(d=>{
     }
     sel.insertBefore(g, other);
   };
-  group('عربية مثبّتة · Arabic, installed', (d && d.fonts) || []);
-  group('لاتينية مثبّتة · Latin, installed', (d && d.latin) || []);
-  group('شائعة غير مثبّتة — من Google Fonts · Popular, not installed',
+  group(T('web.f.ar'), (d && d.fonts) || []);
+  group(T('web.f.latin'), (d && d.latin) || []);
+  group(T('web.f.popular'),
         ((d && d.popular) || []).filter(f=> !have.has(f)), true);
 }).catch(()=>{});
 $('font').addEventListener('change', ()=>{ $('fontotherrow').hidden = $('font').value !== '*'; });
@@ -578,17 +608,18 @@ function summary(){
   const b = (s)=> '<b>' + esc(s) + '</b>';
   const pre = $('preset').querySelector('input:checked');
   const q = $('quality').value, bs = $('burnsel').value, gen = $('genl').value.trim(), clip = $('clip').value.trim();
-  const burnName = bs ? $('burnsel').selectedOptions[0].textContent.split(' · ')[0] : '';
+  const burnName = bs ? $('burnsel').selectedOptions[0].textContent : '';
   const parts = [];
-  if(pre && pre.value) parts.push('بالإعداد الجاهز ' + b(pre.nextElementSibling.querySelector('b').textContent) + ' (يتقدّم على ما يخالفه)');
-  parts.push(q === 'audio' ? 'سيُنزَّل ' + b('الصوت فقط')
-    : 'سيُنزَّل الفيديو بجودة ' + b(q ? q + 'p' : 'أفضل المتاح'));
-  if(clip) parts.push('المقطع ' + b(clip) + ' فقط');
-  if($('ar').checked) parts.push('مع ترجمة ' + b('عربية') + ' تُترجَم آليًا إن لم تتوفر');
-  if(gen) parts.push('وتُولَّد أيضًا ' + b(gen));
-  if(bs) parts.push('وتُحرَق ' + b(burnName) + ' على الصورة');
-  if($('embed').checked) parts.push('وتُضمَّن الترجمة كمسار');
-  $('summary').innerHTML = parts.join('، ') + '.';
+  if(pre && pre.value) parts.push(TH('web.sum.preset', {name: b(pre.nextElementSibling.querySelector('b').textContent)}));
+  parts.push(q === 'audio' ? TH('web.sum.audio', {x: b(T('web.sum.audioword'))})
+    : TH('web.sum.video', {q: b(q ? q + 'p' : T('web.sum.best'))}));
+  if(clip) parts.push(TH('web.sum.clip', {clip: b(clip)}));
+  if($('ar').checked) parts.push(TH('web.sum.ar', {ar: b(T('web.sum.arabic'))}));
+  if(gen) parts.push(TH('web.sum.gen', {langs: b(gen)}));
+  if(bs) parts.push(TH('web.sum.burn', {name: b(burnName)}));
+  if($('embed').checked) parts.push(TH('web.sum.embed'));
+  const text = parts.join(esc(T('web.sum.sep'))) + esc(T('web.sum.end'));
+  $('summary').innerHTML = text.charAt(0).toUpperCase() + text.slice(1);   // first part may start lower-case
 }
 document.addEventListener('change', summary);
 document.addEventListener('input', summary);
@@ -603,7 +634,7 @@ $('go').onclick = async ()=>{
     if(k !== 'single'){
       b.textContent = d && d.queued != null
         ? `${d.queued} ✓` + (d.errors && d.errors.length ? ` · ${d.errors.length} ✗` : '')
-        : 'تعذّر · failed';
+        : T('web.failed');
       if(d && d.queued) $('multitext').value = '';
     }
     $('url').value = '';
@@ -628,20 +659,20 @@ function fromExtension(){
 fromExtension();
 window.addEventListener('hashchange', fromExtension);   // a second link into an open tab
 $('quit').onclick = async ()=>{
-  if(!confirm('إيقاف ترجِم؟ التنزيلات الجارية تُستأنف عند التشغيل التالي.\nStop Tarjim? Running downloads resume next time.')) return;
+  if(!confirm(T('web.quit.confirm'))) return;
   try{ es.close(); }catch(e){}            // stop live updates reconnecting
   try{ await jpost('/api/quit'); }catch(e){}
   document.body.replaceChildren();
   const m = document.createElement('p');
   m.style.cssText = 'text-align:center;margin-top:30vh;color:#8b96aa';
-  m.textContent = 'توقّف ترجِم — يمكنك إغلاق هذه النافذة · Tarjim stopped — you can close this tab.';
+  m.textContent = T('web.quit.done');
   document.body.appendChild(m);
 };
 
 // probe the pasted URL for the qualities it actually offers, then fill the picker
 $('probe').onclick = async ()=>{
   const url = $('url').value.trim(); if(!url) return;
-  const b = $('probe'), was = b.textContent; b.disabled = true; b.textContent = '… · Probing';
+  const b = $('probe'), was = b.textContent; b.disabled = true; b.textContent = T('web.probing');
   try{
     const d = await jget('/api/formats?url=' + encodeURIComponent(url));
     const hs = (d && d.heights) || [];
@@ -654,18 +685,18 @@ $('probe').onclick = async ()=>{
     }
     renderSubs((d && d.subtitles) || []);
     burnChoices((d && d.subtitles) || []);
-    $('found').textContent = (d && d.title ? 'وُجد: ' + d.title + ' · ' : '')
-      + hs.length + ' جودة · ' + ((d && d.subtitles) || []).length + ' ترجمة';
+    $('found').textContent = (d && d.title ? T('web.probe.found', {title: d.title}) : '')
+      + T('web.probe.counts', {q: hs.length, s: ((d && d.subtitles) || []).length});
     summary();
-    b.textContent = hs.length ? (hs.length + ' جودة · formats') : 'لا جودات · none';
-  }catch(e){ b.textContent = 'تعذّر · failed'; }
+    b.textContent = hs.length ? T('web.probe.n', {n: hs.length}) : T('web.probe.none');
+  }catch(e){ b.textContent = T('web.failed'); }
   finally{ b.disabled = false; setTimeout(()=>{ b.textContent = was; }, 2500); }
 };
 // subtitle tracks the video offers (names come from the site -> textContent only)
-const KIND = {up:'مرفوعة · uploaded', auto:'تلقائية · auto', tr:'مترجمة آليًا · machine'};
+const KIND = {up: T('web.k.up'), auto: T('web.k.auto'), tr: T('web.k.tr')};
 // burning is chosen in one place only: the burn menu (which lists these tracks too)
-const PLACES = [['', '— لا · skip'], ['soft', 'داخل الفيديو · in video'], ['file', 'ملف منفصل · .srt file'],
-                ['both', 'داخل + ملف · in video + file']];
+const PLACES = [['', T('web.pl.skip')], ['soft', T('web.pl.soft')], ['file', T('web.pl.file')],
+                ['both', T('web.pl.both')]];
 function burnChoices(tracks){
   const sel = $('burnsel');
   sel.querySelectorAll('option.dyn').forEach(o=> o.remove());
@@ -682,7 +713,7 @@ function renderSubs(tracks){
   box.hidden = false;
   if(!tracks.length){
     const e = document.createElement('div'); e.className = 'k';
-    e.textContent = 'لا ترجمات متاحة — فعّل «ترجمة عربية تلقائية» لتوليدها · None offered — enable Auto Arabic to generate';
+    e.textContent = T('web.subs.none');
     rows.appendChild(e); return;
   }
   for(const t of tracks){
@@ -719,7 +750,7 @@ function langOf(name){ const m=(name||'').match(/\.([a-z]{2,3})\.srt$/i); return
 async function openEditor(id){
   const d = await jget('/api/jobs/'+id+'/subs');
   const subs = d.subs||[];
-  if(!subs.length){ alert('لا ترجمات لهذا التنزيل · No subtitles for this download'); return; }
+  if(!subs.length){ alert(T('web.ed.none')); return; }
   edJob = id;
   $('edsel').innerHTML = subs.map(s=>`<option value="${esc(s.name)}">${esc(s.name)}</option>`).join('');
   await loadSub(subs[0].name);
@@ -732,7 +763,7 @@ async function loadSub(name){
   $('edbody').innerHTML = edCues.map((c,i)=>
     `<div class="cue"><span class="t">${fmtMs(c.start)} → ${fmtMs(c.end)}</span>`+
     `<textarea data-i="${i}">${esc(c.text)}</textarea></div>`).join('')
-    || '<div class="empty">ترجمة فارغة · empty</div>';
+    || '<div class="empty">'+TH('web.ed.empty')+'</div>';
 }
 function collectCues(){
   $('edbody').querySelectorAll('textarea').forEach(t=>{ edCues[+t.dataset.i].text = t.value; });
@@ -777,5 +808,11 @@ document.addEventListener('click', e=>{
 });
 document.addEventListener('keydown', e=>{
   if(e.key === 'Escape') document.querySelectorAll('details.menu[open]').forEach(m=> m.open = false);
+});
+
+// language menu: kept in a cookie; the server renders the page in it, so reload
+$('langmenu').addEventListener('change', e=>{
+  document.cookie = 'tarjim_lang=' + e.target.value + '; path=/; max-age=31536000; SameSite=Strict';
+  location.reload();
 });
 """
