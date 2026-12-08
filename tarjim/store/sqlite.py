@@ -14,7 +14,7 @@ from collections.abc import Iterable
 from pathlib import Path
 
 from ..core.job import RESUMABLE, Job, JobState, owner_alive
-from ..core.subscription import Subscription
+from ..core.subscriptions import Subscription
 
 
 def archive_path() -> Path:

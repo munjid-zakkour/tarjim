@@ -556,7 +556,7 @@ def playlist(
     json_out: bool = typer.Option(False, "--json"),
 ):
     """Download every video in a playlist/channel, up to `--jobs` at a time (any `get` option works)."""
-    from .core.subscriptions import ytdlp_list_entries
+    from .core.ytdlp_info import ytdlp_list_entries
     opts = _extra_opts(ctx)
     urls = [u for _, u in ytdlp_list_entries(url)]
     if not urls:
@@ -577,7 +577,7 @@ def formats(
     json_out: bool = typer.Option(False, "--json"),
 ):
     """List the video qualities (heights) a URL actually offers."""
-    from .core.subscriptions import ytdlp_formats
+    from .core.ytdlp_info import ytdlp_formats
     heights = ytdlp_formats(url)
     if json_out:
         typer.echo(json.dumps({"heights": heights}))
@@ -598,7 +598,7 @@ def captions(
 ):
     """List the subtitles a video offers BEFORE downloading (uploaded, auto-generated,
     auto-translated) — then pick with `get -l ar,en [--auto-subs]`."""
-    from .core.subscriptions import ytdlp_probe
+    from .core.ytdlp_info import ytdlp_probe
     try:
         info = ytdlp_probe(url, cookies=cookies)
     except Exception as e:  # noqa: BLE001 (unsafe URL / yt-dlp missing)
@@ -879,7 +879,7 @@ def preview(
     from .core import burn as burn_mod
     from .core import subs as subs_mod
     from .core.orchestrator import load_sub_file, parse_pairs
-    from .core.subscriptions import ytdlp_fetch_subs, ytdlp_media_url
+    from .core.ytdlp_info import ytdlp_fetch_subs, ytdlp_media_url
     opts = _extra_opts(ctx)
     png = Path(out).expanduser() / f"{name}.png"
     png.parent.mkdir(parents=True, exist_ok=True)

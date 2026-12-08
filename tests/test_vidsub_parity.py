@@ -9,7 +9,7 @@ import pytest
 from typer.testing import CliRunner
 
 import tarjim.core.burn as burn
-import tarjim.core.subscriptions as subs_mod
+import tarjim.core.ytdlp_info as ytdlp_info
 from tarjim import cli
 from tarjim.core.batch import number_prefix
 from tarjim.core.orchestrator import Orchestrator
@@ -172,7 +172,7 @@ def test_number_prefix_width():
 
 def test_playlist_passes_get_options_and_numbering(monkeypatch):
     seen = {}
-    monkeypatch.setattr(subs_mod, "ytdlp_list_entries", lambda url: [("1", "https://e.com/1")])
+    monkeypatch.setattr(ytdlp_info, "ytdlp_list_entries", lambda url: [("1", "https://e.com/1")])
     monkeypatch.setattr(cli, "download_many", lambda db, out, urls, opts=None, max_workers=3,
                         number_start=None: seen.update(opts=opts, n=number_start) or [])
     monkeypatch.setattr(cli, "_store", lambda: _Settings())

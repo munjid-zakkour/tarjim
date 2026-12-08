@@ -24,13 +24,13 @@ def _fake_run(stdout):
 
 
 def test_ytdlp_formats_distinct_sorted(monkeypatch):
-    from tarjim.core import subscriptions as sub
+    from tarjim.core import ytdlp_info as sub
     monkeypatch.setattr(sub.subprocess, "run", _fake_run(json.dumps(_INFO)))
     assert sub.ytdlp_formats("https://x.com/v") == [1080, 720]
 
 
 def test_ytdlp_formats_bad_json_is_empty(monkeypatch):
-    from tarjim.core import subscriptions as sub
+    from tarjim.core import ytdlp_info as sub
     monkeypatch.setattr(sub.subprocess, "run", _fake_run("not json"))
     assert sub.ytdlp_formats("https://x.com/v") == []
 
@@ -53,13 +53,13 @@ def test_cli_formats(monkeypatch):
     from typer.testing import CliRunner
 
     from tarjim import cli
-    monkeypatch.setattr("tarjim.core.subscriptions.ytdlp_formats", lambda url: [1080, 480])
+    monkeypatch.setattr("tarjim.core.ytdlp_info.ytdlp_formats", lambda url: [1080, 480])
     out = CliRunner().invoke(cli.app, ["formats", "https://x.com/v"]).output
     assert "1080p" in out and "480p" in out
 
 
 def test_subtitle_tracks_orders_uploaded_auto_and_translated():
-    from tarjim.core import subscriptions as sub
+    from tarjim.core import ytdlp_info as sub
     info = {"subtitles": {"fr": [{"name": "French"}], "live_chat": [{}]},
             "automatic_captions": {"en-orig": [{"name": "English (Original)"}], "en": [{"name": "English"}],
                                    "de": [{"name": "German"}], "ar": [{"name": "Arabic"}]}}
@@ -72,7 +72,7 @@ def test_cli_captions_lists_and_hints(monkeypatch):
     from typer.testing import CliRunner
 
     from tarjim import cli
-    monkeypatch.setattr("tarjim.core.subscriptions.ytdlp_probe", lambda url, cookies=None: {
+    monkeypatch.setattr("tarjim.core.ytdlp_info.ytdlp_probe", lambda url, cookies=None: {
         "title": "T", "heights": [], "subtitles": [
             {"lang": "ar", "name": "Arabic", "auto": False, "translated": False},
             {"lang": "de", "name": "German", "auto": True, "translated": True}]})

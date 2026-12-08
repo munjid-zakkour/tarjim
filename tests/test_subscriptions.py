@@ -9,8 +9,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import pytest  # noqa: E402
 
 from tarjim.core.orchestrator import Orchestrator  # noqa: E402
-from tarjim.core.subscription import Subscription  # noqa: E402
-from tarjim.core.subscriptions import SubscriptionManager  # noqa: E402
+from tarjim.core.subscriptions import Subscription, SubscriptionManager  # noqa: E402
 from tarjim.engines.base import EngineResult  # noqa: E402
 from tarjim.security import UnsafeURL  # noqa: E402
 from tarjim.store import Store  # noqa: E402
