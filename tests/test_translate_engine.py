@@ -150,7 +150,8 @@ def test_gen_langs_translates_each_missing_language(tmp_path, monkeypatch):
     job = orch.run(orch.add("https://x.com/v"),
                    {"ensure_arabic": True, "gen_langs": "fr,tr,zz,../x,EN"})
     assert seen == [("c.en.srt", "ar"), ("c.en.srt", "fr"), ("c.en.srt", "zz")]   # tr/en exist
-    assert [Path(f).name for f in job.files] == ["c.mp4", "c.ar.srt", "c.fr.srt"]
+    assert [Path(f).name for f in job.files] == ["c.mp4", "c.ar.srt", "c.fr.srt",
+                                                 "c.en.srt", "c.tr.srt"]   # existing ones listed
     assert job.state.value == "completed" and "no zz subtitles" in job.error
 
 

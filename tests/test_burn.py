@@ -265,8 +265,26 @@ def test_burn_sub_file_overrides(tmp_path, monkeypatch):
     orch = _orch_with_video(tmp_path, monkeypatch, [str(video)])
     orch.run(orch.add("https://x.com/v"),
              {"burn": True, "sub_file": f"fr={ext}", "burn_lang": "fr"})
-    assert seen["src"].startswith("ext.fr")                      # external sub chosen
+    assert seen["src"] == "clip [z9].fr.srt"                     # external sub chosen,
+    assert (tmp_path / "clip [z9].fr.srt").exists()              # and kept beside the video
 
+
+
+def test_external_sub_is_kept_processed_and_listed(tmp_path, monkeypatch):
+    """--sub-file tracks stay beside the video, already shifted/cleaned like the muxed
+    one, and appear in job.files (the Laravel panel's tracks column reads them)."""
+    video = tmp_path / "clip [z9].mp4"
+    video.write_bytes(b"\0")
+    ext = tmp_path / "arabic.srt"
+    ext.write_text(_SRT, encoding="utf-8")
+    monkeypatch.setattr(burn, "mux_subs", lambda v, tracks: True)
+    orch = _orch_with_video(tmp_path, monkeypatch, [str(video)])
+    job = orch.run(orch.add("https://x.com/v"),
+                   {"_self_mux": True, "sub_file": f"ar={ext}", "sub_offset": 2})
+    kept = tmp_path / "clip [z9].ar.srt"
+    assert str(kept) in job.files
+    assert kept.read_text(encoding="utf-8") != _SRT                 # the offset was applied
+    assert ext.read_text(encoding="utf-8") == _SRT                  # the user's file is untouched
 
 def test_burn_translate_adds_target(tmp_path, monkeypatch):
     import tarjim.core.subs as subs_mod
