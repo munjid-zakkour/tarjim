@@ -691,7 +691,7 @@ def course(
     if number:
         for i, o in enumerate(per):
             o["name_prefix"] = number_prefix(i, start_number, len(lectures))
-    number_shared_names(per, start_number)
+    number_shared_names(per, start_number, urls=[lecture_url(lec) for lec in lectures])
     for lec, opts in zip(lectures, per, strict=True):
         url = lecture_url(lec)
         if not url:

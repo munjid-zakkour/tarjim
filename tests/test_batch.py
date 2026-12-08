@@ -106,3 +106,14 @@ def test_web_course_list_form_still_rejects_local_paths():
     manifest = [{"video": "https://c/1", "subs": ["ar=https://c/1.ar.vtt", "en=/etc/passwd", "x"]}]
     assert _expand("course", {"text": json.dumps(manifest)}) == [
         ("https://c/1", {"sub_file": ["ar=https://c/1.ar.vtt"], "burn": True})]
+
+
+
+def test_direct_links_with_one_file_name_are_numbered():
+    """Course CDNs often end every lecture in 'video.mp4': each gets its own file."""
+    from tarjim.core.batch import number_shared_names
+
+    urls = ["https://cdn/1/video.mp4?s=a", "https://cdn/2/VIDEO.mp4", "https://cdn/3/intro.mp4",
+            "https://youtube.com/watch?v=a", "https://youtube.com/watch?v=b"]
+    got = number_shared_names([{} for _ in urls], urls=urls)
+    assert [o.get("name_prefix") for o in got] == ["01 - ", "02 - ", None, None, None]
