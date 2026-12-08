@@ -59,7 +59,8 @@ def _run(orch, opts):
 def test_existing_arabic_is_left_alone(tmp_path, monkeypatch):
     orch, calls = _setup(tmp_path, monkeypatch, sidecars=("ar", "en"))
     job, files = _run(orch, {"ensure_arabic": True})
-    assert job.state.value == "completed" and files == ["clip [z9].mp4"]
+    assert job.state.value == "completed"                        # nothing generated, only listed
+    assert files == ["clip [z9].mp4", "clip [z9].ar.srt", "clip [z9].en.srt"]
     assert calls["whisper"] == 0 and calls["translate"] == []
 
 

@@ -244,6 +244,9 @@ class Orchestrator:
                         job.error = failed
                 except Exception as e:  # noqa: BLE001 (best-effort post-processing)
                     job.error = f"subtitles failed: {e}"
+            if main := _find_video(job.files):   # downloaded/external tracks, for callers
+                job.files += [str(p) for p in sorted(main.parent.glob(
+                    glob.escape(main.stem) + ".*.srt")) if str(p) not in job.files]
             _western_sidecars(job.files)   # incl. generated tracks
             if opts.get("file_langs") is not None:
                 job.files = _drop_sidecars(job.files, opts["file_langs"])
@@ -330,12 +333,18 @@ class Orchestrator:
         from . import subs as subs_mod
 
         by_lang = _sidecars(video)
+        whispered, created = False, []
+        external: set[str] = set()
         sf = opts.get("sub_file")
         for spec in (sf if isinstance(sf, list) else [sf] if sf else []):
             loaded = _load_sub_file(str(spec), scratch)
-            if loaded:
-                by_lang[loaded[0]] = loaded[1]
-        whispered, created = False, []
+            if loaded:   # kept beside the video like a downloaded track (the user's choice wins)
+                lang, src = loaded
+                dst = video.with_name(f"{video.stem}.{lang}.srt")
+                shutil.copyfile(src, dst)
+                by_lang[lang] = dst
+                external.add(lang)
+                created.append(str(dst))
         if not by_lang and (opts.get("whisper") or opts.get("auto_burn")):
             self._stage(TRANSCRIBING)
             try:   # whisper.cpp (GPU when available), whisperx fallback; auto language
@@ -360,8 +369,9 @@ class Orchestrator:
         if (opts.get("clean_subs") or opts.get("sub_offset")
                 or opts.get("ar_normalize")):
             for lang, sp in list(by_lang.items()):
-                dst = Path(scratch) / f"prep_{lang}_{Path(sp).name}"
-                shutil.copy2(sp, dst)
+                dst = sp if lang in external else Path(scratch) / f"prep_{lang}_{Path(sp).name}"
+                if dst != sp:
+                    shutil.copy2(sp, dst)
                 if opts.get("clean_subs"):
                     subs_mod.clean_file(dst)
                 if opts.get("sub_offset"):
