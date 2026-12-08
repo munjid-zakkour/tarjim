@@ -66,3 +66,29 @@ def test_burn_existing_uses_the_chosen_language(tmp_path, monkeypatch):
     r = c.post(f"/api/jobs/{jid}/burn", json={"burn_lang": "ar"}, headers=H)
     assert r.json()["burning"] is True
     assert called["opts"]["burn"] is True and called["opts"]["burn_lang"] == "ar"
+
+
+def test_reburn_keeps_job_limits_and_never_revives_a_removed_job(tmp_path, monkeypatch):
+    from tarjim.store import Store
+
+    c, jid, _, server = _setup(tmp_path)
+    db = tmp_path / "t.db"
+    with Store(db) as st:
+        j = st.get(jid)
+        j.opts = {"max_size": 25, "crf": 22}
+        st.save(j)
+    called: dict = {}
+
+    def fake_reburn(self, files, opts, on_progress=None, cancel=None):
+        called.update(opts=opts)
+        with Store(db) as st:          # the user removes the job while it burns
+            st.delete(jid)
+        return str(tmp_path / "clip.burned.mp4")
+
+    monkeypatch.setattr(server.Orchestrator, "reburn", fake_reburn)
+    monkeypatch.setattr(server.threading, "Thread",
+                        lambda target, daemon: types.SimpleNamespace(start=target))
+    c.post(f"/api/jobs/{jid}/burn", json={"burn_lang": "ar"}, headers=H)
+    assert called["opts"]["max_size"] == 25 and called["opts"]["crf"] == 22
+    with Store(db) as st:
+        assert st.get(jid) is None

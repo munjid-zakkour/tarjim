@@ -409,25 +409,29 @@ def burn(video, ass_file, out_path, *, crf: int = 18, hwaccel: str | None = None
         while not _ENCODE_SLOT.acquire(timeout=0.5):
             if cancel is not None and cancel.is_set():
                 return False          # never started: an earlier burned file stays
+    # encode next to the target and swap in on success: a failed re-burn keeps the old one
+    out_path = Path(out_path)
+    tmp = out_path.with_name(f".{out_path.stem}.part{out_path.suffix}")
     ok = False
     try:
         for _attempt in range(2):
             code = call_ffmpeg("-i", str(video), "-vf", ass_filter_expr(ass_file), *enc,
                            "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", f"{_AUDIO_K}k",
-                           "-movflags", "+faststart", str(out_path),
+                           "-movflags", "+faststart", str(tmp),
                            on_progress=on_progress, duration=duration, cancel=cancel)
-            ok = code == 0 and Path(out_path).exists()
+            ok = code == 0 and tmp.exists()
             limit = max_size_mb * 1e6 if max_size_mb else 0
-            if _attempt or not (ok and bitrate and limit and Path(out_path).stat().st_size > limit):
+            if _attempt or not (ok and bitrate and limit and tmp.stat().st_size > limit):
                 break
             # one-pass x264 can still overshoot: redo once, scaled down by the miss
-            bitrate = max(int(bitrate * limit / Path(out_path).stat().st_size * 0.95), 200)
+            bitrate = max(int(bitrate * limit / tmp.stat().st_size * 0.95), 200)
             enc = _encoder_args(crf, hwaccel, bitrate, video)
             ok = False
+        if ok:
+            os.replace(tmp, out_path)
     finally:
         _ENCODE_SLOT.release()
-        if not ok:                    # canceled / failed / Ctrl+C: no half-written video
-            Path(out_path).unlink(missing_ok=True)
+        tmp.unlink(missing_ok=True)   # canceled / failed / Ctrl+C: no half-written video
     return ok
 
 
