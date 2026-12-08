@@ -110,6 +110,19 @@ def test_parallel_wrong_passwords_wait_their_turn(monkeypatch):
     assert codes == [401] * 4 and live["max"] == 1
 
 
+def test_loopback_with_password_needs_sign_in():
+    """Shared computers: `tarjim web --allow-lan` without --host stays on 127.0.0.1 but
+    the page and the API need the password first (the threat model recommends this)."""
+    tmp = tempfile.NamedTemporaryFile(suffix=".db", delete=False)
+    tmp.close()
+    app = create_app(out_dir=tempfile.gettempdir(), token=TOKEN, db_path=tmp.name,
+                     password="s3cret")
+    c = TestClient(app, base_url="http://127.0.0.1:8765")
+    r = c.get("/")
+    assert r.status_code == 401 and TOKEN not in r.text
+    assert c.get("/api/jobs").status_code == 401
+
+
 def test_local_mode_has_no_login():
     assert _client().post("/login", data={"password": "x"}).status_code == 404
 

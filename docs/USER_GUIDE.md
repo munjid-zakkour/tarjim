@@ -44,6 +44,9 @@ tarjim web --no-open       # don't open a browser automatically
 ```
 
 - Bound to **127.0.0.1 only**, protected by a **per-session token** (in the URL).
+- The token keeps web pages out, not other programs on this computer: any program here can open the
+  page and use it. On a computer shared by several accounts, run `tarjim web --allow-lan` (no `--host`):
+  it stays on 127.0.0.1 but asks for a password. See [the threat model](security/THREAT_MODEL.md).
 - Paste a URL, press **Download** / Enter, watch progress, cancel in place.
 - Exposing it to your LAN is possible but gated: `tarjim web --host 0.0.0.0 --allow-lan` asks for a
   password (or reads `TARJIM_WEB_PASSWORD`; `--password <pw>` works too but shows in `ps`).
