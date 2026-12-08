@@ -114,14 +114,28 @@ def shift_file(path, offset_sec: float) -> bool:
     return bool(shifted)
 
 
-_AR_DIGITS = str.maketrans("0123456789", "٠١٢٣٤٥٦٧٨٩")
+# Arabic-Indic (٠-٩) and Persian (۰-۹) digits -> 0-9: Tarjim always writes Western digits.
+_WESTERN = str.maketrans("٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹", "01234567890123456789")
 _ALEF = str.maketrans("أإآ", "ااا")
 _HARAKAT = re.compile("[ً-ْٰـ]")  # tashkeel + superscript-alef + tatweel
 
 
-def to_arabic_digits(text: str) -> str:
-    """Western digits 0-9 → Arabic-Indic ٠-٩."""
-    return text.translate(_AR_DIGITS)
+def to_western_digits(text: str) -> str:
+    """Arabic-Indic ٠-٩ / Persian ۰-۹ → 0-9."""
+    return text.translate(_WESTERN)
+
+
+def western_digits_file(path) -> bool:
+    """Rewrite a subtitle file with Western digits, in place. True if it changed."""
+    p = Path(path)
+    try:
+        text = p.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return False
+    fixed = to_western_digits(text)
+    if fixed != text:
+        p.write_text(fixed, encoding="utf-8")
+    return fixed != text
 
 
 _HAS_AR = re.compile("[\u0600-\u06FF]")
@@ -147,15 +161,15 @@ def normalize_arabic(text: str) -> str:
     return "\n".join(out)
 
 
-def transform_file(path, *, normalize: bool = False, digits: bool = False) -> bool:
-    """Normalize Arabic text and/or convert digits in an SRT, in place."""
+def transform_file(path, *, normalize: bool = False) -> bool:
+    """Normalize Arabic text in an SRT, in place (digits always come out Western)."""
     cues = parse_srt(Path(path).read_text(encoding="utf-8", errors="replace"))
     if not cues:
         return False
     out: list[Cue] = []
     for c in cues:
         t = normalize_arabic(c.text) if normalize else c.text
-        t = to_arabic_digits(t) if digits else t
+        t = to_western_digits(t)
         out.append(Cue(c.start, c.end, t))
     Path(path).write_text(format_srt(out), encoding="utf-8")
     return True
@@ -182,7 +196,7 @@ def translate_file(src_path, out_path, from_lang: str, to_lang: str) -> bool:
     try:
         for c in cues:
             try:
-                t = tr.translate(c.text.replace("\n", " "))
+                t = to_western_digits(tr.translate(c.text.replace("\n", " ")))
             except Exception:  # noqa: BLE001 (keep original on a per-cue failure)
                 t = c.text
             out.append(Cue(c.start, c.end, t))

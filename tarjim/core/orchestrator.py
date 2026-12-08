@@ -44,9 +44,17 @@ def _sidecars(video: Path) -> dict[str, Path]:
 
 _TRUE = {"on", "1", "true", "yes"}
 
+
+def _western_sidecars(files: list[str]) -> None:
+    """Subtitles always use Western digits 0-9 (any ٠-٩ is converted in place)."""
+    from .subs import western_digits_file
+    video = _find_video(files)
+    for s in ([*_sidecars(video).values()] if video else []) + [f for f in files if f.endswith(".srt")]:
+        western_digits_file(s)
+
 # Options that change subtitle content/tracks after download: with --embed-subs
 # Tarjim then muxes the processed tracks itself instead of letting yt-dlp embed raw ones.
-_SUB_PROCESSING = ("burn", "clean_subs", "sub_offset", "ar_normalize", "ar_digits", "translate",
+_SUB_PROCESSING = ("burn", "clean_subs", "sub_offset", "ar_normalize", "translate",
                    "sub_file", "dual", "whisper", "auto_burn", "ensure_arabic")
 
 
@@ -173,6 +181,7 @@ class Orchestrator:
             job.files = res.files
             job.transition(JobState.POSTPROCESSING)
             self.store.save(job)
+            _western_sidecars(res.files)
             if opts.get("ensure_arabic") and not opts.get("audio_only"):
                 try:
                     added, warning = self._ensure_arabic(res.files, opts)
@@ -188,6 +197,7 @@ class Orchestrator:
                     job.files = job.files + added + ([burned] if burned else [])
                 except Exception as e:  # noqa: BLE001 (best-effort post-processing)
                     job.error = f"subtitles failed: {e}"
+            _western_sidecars(job.files)   # incl. Arabic made by --ensure-arabic
             self.store.save(job)
             job.transition(JobState.COMPLETED)
             self.store.save(job)
@@ -283,7 +293,7 @@ class Orchestrator:
                 by_lang[tgt] = dst
                 created.append(str(dst))
         if (opts.get("clean_subs") or opts.get("sub_offset")
-                or opts.get("ar_normalize") or opts.get("ar_digits")):
+                or opts.get("ar_normalize")):
             for lang, sp in list(by_lang.items()):
                 dst = Path(scratch) / f"prep_{lang}_{Path(sp).name}"
                 shutil.copy2(sp, dst)
@@ -291,10 +301,11 @@ class Orchestrator:
                     subs_mod.clean_file(dst)
                 if opts.get("sub_offset"):
                     subs_mod.shift_file(dst, float(opts["sub_offset"]))
-                if opts.get("ar_normalize") or opts.get("ar_digits"):
-                    subs_mod.transform_file(dst, normalize=bool(opts.get("ar_normalize")),
-                                            digits=bool(opts.get("ar_digits")))
+                if opts.get("ar_normalize"):
+                    subs_mod.transform_file(dst, normalize=True)
                 by_lang[lang] = dst
+        for sp in by_lang.values():  # whisper / external files may carry ٠-٩
+            subs_mod.western_digits_file(sp)
         ordered = dict(sorted(by_lang.items(), key=lambda kv: kv[0] != "ar"))
         return ordered, whispered, created
 
