@@ -646,7 +646,7 @@ def _manifest_outdir(raw) -> str | None:
     if not raw:
         return None
     p = Path(str(raw))
-    if p.is_absolute() or str(raw).startswith("~") or ".." in p.parts:
+    if p.anchor or str(raw).startswith("~") or ".." in p.parts:   # anchor: /x, C:x, \\x on Windows
         typer.secho(f"! ignoring manifest outdir '{raw}' (use -o for a folder outside this one)",
                     fg="yellow", err=True)
         return None
