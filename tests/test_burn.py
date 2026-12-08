@@ -31,6 +31,21 @@ def test_ass_filter_expr_requires_complex_shaping():
     assert r"\:" in expr                       # ':' escaped so ffmpeg parses the path
 
 
+
+@pytest.mark.skipif(not shutil.which("ffmpeg"), reason="needs ffmpeg")
+def test_ass_filter_survives_awkward_folder_names(tmp_path):
+    """':', ',', quotes and brackets in the path (Windows 'C:', "Ali's talk [1]") still parse."""
+    d = tmp_path / "C:x, a's [1];b"
+    d.mkdir()
+    ass = d / "s.ass"
+    ass.write_text("[Script Info]\nScriptType: v4.00+\n\n[Events]\n"
+                   "Format: Layer, Start, End, Style, Text\n", encoding="utf-8")
+    r = subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i",
+                        "color=c=black:s=32x32:d=1", "-vf", burn.ass_filter_expr(ass),
+                        "-frames:v", "1", str(tmp_path / "o.png")], capture_output=True, text=True)
+    assert r.returncode == 0, r.stderr
+
+
 def test_bundled_arabic_font_is_shipped_and_used():
     # the font + its OFL must exist so burning works without system fonts
     assert (burn.BUNDLED_FONTS_DIR / "Amiri-Regular.ttf").is_file()
