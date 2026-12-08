@@ -5,6 +5,7 @@ from __future__ import annotations
 import glob
 import os
 import re
+import time
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -51,6 +52,16 @@ def _western_sidecars(files: list[str]) -> None:
     video = find_video(files)
     for s in ([*_sidecars(video).values()] if video else []) + [f for f in files if f.endswith(".srt")]:
         western_digits_file(s)
+
+def _clip_sidecars(files: list[str], spec, since: float) -> None:
+    """A clipped download (--download-sections) still gets full-length subtitles: fit the
+    ones this download wrote to the clip. Older files were fitted on an earlier run."""
+    from .subs import clip_file
+    video = find_video(files)
+    for s in video.parent.glob(glob.escape(video.stem) + ".*.srt") if video else []:
+        if s.stat().st_mtime >= since - 1:
+            clip_file(s, spec)
+
 
 # Post-processing labels shown in place of the download speed (CLI line, web job card).
 TRANSCRIBING = "تفريغ الكلام · Transcribing"
@@ -225,6 +236,7 @@ class Orchestrator:
     def _finish(self, job: Job, engine, opts: dict, _prog, _stage, stopped) -> Job:
         """Download, then post-process (subtitles, burn) and set the final state."""
         cancel = self._cancel
+        started = time.time()
         res: EngineResult = engine.download(job.url, job.out_dir, opts, on_progress=_prog, cancel=cancel)
         job.engine_cmd_redacted = res.cmd_redacted
         if res.ok:
@@ -233,6 +245,8 @@ class Orchestrator:
             _stage()                     # drop the download's 100% / speed / ETA
             self.store.save(job)
             _western_sidecars(res.files)
+            if opts.get("clip"):
+                _clip_sidecars(res.files, opts["clip"], since=started)
             if ((opts.get("ensure_arabic") or opts.get("gen_langs")) and not opts.get("audio_only")
                     and not stopped()):
                 try:
@@ -354,6 +368,8 @@ class Orchestrator:
                 lang, src = loaded
                 dst = video.with_name(f"{video.stem}.{lang}.srt")
                 shutil.copyfile(src, dst)
+                if opts.get("clip"):     # a file for the whole video: fit it to the clip
+                    subs_mod.clip_file(dst, opts["clip"])
                 by_lang[lang] = dst
                 external.add(lang)
                 created.append(str(dst))
