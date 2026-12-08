@@ -57,8 +57,8 @@ class TarjimService
      */
     public function get(string $url, array $options = []): array
     {
-        $cmd = [$this->binary, 'get', $url, '--json', '-o', $this->outputDir];
-        array_push($cmd, ...$this->flags($options));
+        $cmd = [$this->binary, 'get', '--json', '-o', $this->outputDir];
+        array_push($cmd, ...[...$this->flags($options), '--', $url]);   // '--': the URL is never an option
 
         $result = Process::timeout(config('tarjim.timeout', 7200))->run($cmd);
         $json   = json_decode(trim($result->output()), true);
@@ -80,17 +80,21 @@ class TarjimService
      */
     public function course(array $lectures, array $options = [], ?string $title = null): array
     {
-        $manifest = [
-            'name'     => $title ?? 'course',
-            'outdir'   => $this->outputDir,
-            'lectures' => array_values($lectures),
-        ];
+        // Only the lecture fields Tarjim needs: no per-lecture options, and subtitles as
+        // language => http(s) URL (the CLI would also accept local paths).
+        $lectures = array_map(fn ($lec) => is_string($lec) ? ['video' => $lec] : array_filter([
+            'video' => (string) ($lec['video'] ?? $lec['url'] ?? ''),
+            'name'  => isset($lec['name']) ? (string) $lec['name'] : null,
+            'subs'  => $this->safeSubs((array) ($lec['subs'] ?? [])) ?: null,
+        ], fn ($v) => $v !== null), array_values($lectures));
+
+        $manifest = ['name' => $title ?? 'course', 'lectures' => $lectures];
 
         $path = tempnam(sys_get_temp_dir(), 'tarjim_course_');
         file_put_contents($path, json_encode($manifest, JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT));
 
         try {
-            $cmd = [$this->binary, 'course', $path, '--json'];
+            $cmd = [$this->binary, 'course', $path, '--json', '-o', $this->outputDir];
             if ($options['number'] ?? true) {
                 $cmd[] = '--number';
             }
@@ -112,12 +116,13 @@ class TarjimService
     /** Preview what would happen without downloading anything. */
     public function dryRun(string $url, array $options = []): string
     {
-        $cmd = [$this->binary, 'get', $url, '--dry-run', '-o', $this->outputDir];
+        $cmd = [$this->binary, 'get', '--dry-run', '-o', $this->outputDir];
 
         if (! empty($options['name'])) {
             $cmd[] = '-n';
             $cmd[] = (string) $options['name'];
         }
+        array_push($cmd, '--', $url);
 
         $r = Process::timeout(120)->run($cmd);
 
@@ -178,14 +183,31 @@ class TarjimService
         }
 
         // External subtitles: ['ar' => 'https://…', 'en' => 'https://…']
-        foreach (($options['subs'] ?? []) as $lang => $src) {
-            if (! $src) {
-                continue;
-            }
+        foreach ($this->safeSubs((array) ($options['subs'] ?? [])) as $lang => $src) {
             $cmd[] = '--sub-file';
-            $cmd[] = is_int($lang) ? (string) $src : "{$lang}={$src}";
+            $cmd[] = is_int($lang) ? $src : "{$lang}={$src}";
         }
 
         return $cmd;
+    }
+
+    /**
+     * Subtitle sources from the panel/callers: http(s) URLs only (never a server path),
+     * keyed by a 2-3 letter language code or by position (no language).
+     *
+     * @return array<int|string, string>
+     */
+    private function safeSubs(array $subs): array
+    {
+        $ok = [];
+        foreach ($subs as $lang => $src) {
+            $src = trim((string) $src);
+            $lang = is_int($lang) ? $lang : strtolower(trim($lang));
+            if (preg_match('~^https?://\S+$~i', $src) && (is_int($lang) || preg_match('/^[a-z]{2,3}$/', $lang))) {
+                $ok[$lang] = $src;
+            }
+        }
+
+        return $ok;
     }
 }

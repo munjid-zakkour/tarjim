@@ -77,10 +77,18 @@ namespace {
     ]);
     $argv = recorded()['argv'];
     check('get returns the job', $job['id'] === 'abc' && $job['files'][1] === '/out/v.ar.srt');
-    check('get argv', $argv === ['get', 'https://e.com/v', '--json', '-o', '/out',
+    check('get argv', $argv === ['get', '--json', '-o', '/out',
         '-n', 'المحاضرة 01', '-m', 'both', '-l', 'ar.*,en.*', '-q', '1080', '--sub-offset', '-0.5',
         '--dual', 'ar+en', '-a', '--audio-format', 'mp3', '--hw', '--clean-subs',
-        '--sub-file', 'ar=https://e.com/a.vtt', '--sub-file', 'https://e.com/b.srt']);
+        '--sub-file', 'ar=https://e.com/a.vtt', '--sub-file', 'https://e.com/b.srt',
+        '--', 'https://e.com/v']);
+
+    // subtitles: http(s) URLs with a 2-3 letter code only, never a server path
+    fake('{"id":"s","state":"completed","files":[],"error":""}');
+    $svc->get('https://e.com/v', ['subs' => ['ar' => '/etc/passwd', 'EN' => 'https://e.com/en.vtt',
+        'arabic' => 'https://e.com/x.vtt', 'file:///etc/hosts']]);
+    $argv = recorded()['argv'];
+    check('subs filtered', array_slice($argv, 4) === ['--sub-file', 'en=https://e.com/en.vtt', '--', 'https://e.com/v']);
 
     // a failed job: exit 1 with its JSON -> the job's own error is the exception message
     fake('{"id":"x","state":"failed","files":[],"error":"HTTP Error 403: Forbidden"}', 1, 'noise');
@@ -100,12 +108,16 @@ namespace {
 
     // course(): manifest file + numbered, both/hw defaults; temp file removed
     fake('[{"state":"completed","files":["/out/01 - a.mp4"]},{"state":"failed","error":"x"}]');
-    $res = $svc->course([['name' => 'a', 'video' => 'https://e.com/1', 'subs' => ['ar' => 'https://e.com/1.vtt']],
+    $res = $svc->course([['name' => 'a', 'video' => 'https://e.com/1', 'subs' => ['ar' => 'https://e.com/1.vtt',
+                          'en' => '/var/www/.env'], 'options' => ['hwaccel' => 'x -y /tmp/p']],
                          ['video' => 'https://e.com/2']], ['dual' => 'ar+en'], 'Revenue');
     $r = recorded();
-    check('course argv', array_slice($r['argv'], 2) === ['--json', '--number', '-m', 'both', '--dual', 'ar+en', '--hw']);
-    check('course manifest', $r['manifest']['outdir'] === '/out' && $r['manifest']['name'] === 'Revenue'
-        && $r['manifest']['lectures'][0]['subs']['ar'] === 'https://e.com/1.vtt');
+    check('course argv', array_slice($r['argv'], 2) === ['--json', '-o', '/out', '--number', '-m', 'both',
+        '--dual', 'ar+en', '--hw']);
+    check('course manifest', ! isset($r['manifest']['outdir']) && $r['manifest']['name'] === 'Revenue'
+        && $r['manifest']['lectures'][0] === ['video' => 'https://e.com/1', 'name' => 'a',
+                                               'subs' => ['ar' => 'https://e.com/1.vtt']]
+        && $r['manifest']['lectures'][1] === ['video' => 'https://e.com/2']);
     check('course ok only if every lecture completed', $res['ok'] === false && count($res['results']) === 2);
     check('course manifest file removed', ! file_exists($r['argv'][1]));
 

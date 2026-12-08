@@ -126,8 +126,8 @@ class YtDlpEngine:
             from ..core.burn import HWENC, detect_hwaccel  # lazy: core imports the engines
             if hw == "auto":
                 hw = detect_hwaccel()
-            if hw and hw != "cpu":
-                conv += ["-c:v", HWENC.get(hw, hw)]
+            if hw in HWENC:        # anything else (cpu, typos, injected text) -> default encoder
+                conv += ["-c:v", HWENC[hw]]
         if opts.get("loudnorm"):
             conv += ["-af", "loudnorm"]
         if conv:
