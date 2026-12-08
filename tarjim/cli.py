@@ -287,6 +287,7 @@ def web(
     no_open: bool = typer.Option(False, "--no-open"),
     allow_lan: bool = typer.Option(False, "--allow-lan"),
     password: str | None = typer.Option(None, "--password"),
+    jobs: int = typer.Option(3, "-j", "--jobs", help="Max downloads running at once (rest queue)"),
 ):
     """Launch the local Web UI (127.0.0.1 only by default)."""
     import secrets as _secrets
@@ -309,6 +310,7 @@ def web(
         s.bind((host, 0))
         port = s.getsockname()[1]
         s.close()
+    _store().set_setting("max_concurrent", str(max(1, jobs)))
     token = _secrets.token_urlsafe(24)
     application = create_app(out_dir=out, token=token, port=port)
     url = f"http://{host}:{port}/?token={token}"
