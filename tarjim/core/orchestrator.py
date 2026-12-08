@@ -159,6 +159,7 @@ class Orchestrator:
         self.gallery = gallery or GalleryDlEngine()
         self.torrent = torrent or TorrentEngine()
         self._stage = lambda label="", pct=0.0, eta="": None   # set per run (UI status)
+        self._cancel = None                                     # the run's cancel event
 
     def select_engine(self, url: str, opts: dict):
         if opts.get("engine") == "http":
@@ -215,7 +216,8 @@ class Orchestrator:
             if on_progress:
                 on_progress(ProgressEvent(percent=pct, speed=label, eta=eta, stage="postprocessing"))
 
-        self._stage = _stage
+        self._stage, self._cancel = _stage, cancel
+        stopped = lambda: cancel is not None and cancel.is_set()   # noqa: E731
         res: EngineResult = engine.download(job.url, job.out_dir, opts, on_progress=_prog, cancel=cancel)
         job.engine_cmd_redacted = res.cmd_redacted
         if res.ok:
@@ -224,7 +226,8 @@ class Orchestrator:
             _stage()                     # drop the download's 100% / speed / ETA
             self.store.save(job)
             _western_sidecars(res.files)
-            if (opts.get("ensure_arabic") or opts.get("gen_langs")) and not opts.get("audio_only"):
+            if ((opts.get("ensure_arabic") or opts.get("gen_langs")) and not opts.get("audio_only")
+                    and not stopped()):
                 try:
                     added, warning = self._generate(res.files, opts)
                     job.files = job.files + added
@@ -233,7 +236,7 @@ class Orchestrator:
                 except Exception as e:  # noqa: BLE001 (best-effort: never fail the download)
                     job.error = f"no subtitles generated: {e}"
             if (opts.get("burn") or opts.get("_self_mux") or opts.get("auto_burn")
-                    or opts.get("dual")):
+                    or opts.get("dual")) and not stopped():
                 try:
                     burned, added = self._subtitles(res.files, opts)
                     job.files = job.files + added + ([burned] if burned else [])
@@ -243,7 +246,10 @@ class Orchestrator:
             if opts.get("file_langs") is not None:
                 job.files = _drop_sidecars(job.files, opts["file_langs"])
             self.store.save(job)
-            job.transition(JobState.COMPLETED)
+            # canceled during post-processing: the download stays, the step is dropped
+            job.transition(JobState.CANCELED if stopped() else JobState.COMPLETED)
+            if stopped():
+                _stage()
             self.store.save(job)
         elif res.error == "canceled":
             if job.state not in (JobState.COMPLETED, JobState.CANCELED):
@@ -415,18 +421,19 @@ class Orchestrator:
                 style=opts.get("sub_style"), crf=int(opts.get("crf") or 18),
                 hwaccel=opts.get("hwaccel"),
                 max_size_mb=(float(opts["max_size"]) if opts.get("max_size") else None),
-                secondary_srt=secondary, on_progress=_burning,
+                secondary_srt=secondary, on_progress=_burning, cancel=self._cancel,
             )
             return (str(out_path) if ok and out_path.exists() else None), added
         finally:
             shutil.rmtree(scratch, ignore_errors=True)
 
-    def _burn(self, files: list[str], opts: dict, on_progress=None) -> str | None:
+    def _burn(self, files: list[str], opts: dict, on_progress=None, cancel=None) -> str | None:
         """Burn subtitles into the downloaded video (Arabic shaping). Returns the
         burned file path, or None if there is no video or no usable subtitle.
         ``on_progress(label, percent, eta)`` follows it (the web editor's re-burn)."""
         if on_progress:
             self._stage = on_progress
+        self._cancel = cancel
         return self._subtitles(files, {**opts, "burn": True, "_self_mux": False})[0]
 
     def resume_all(self, opts: dict, on_progress=None) -> list[Job]:

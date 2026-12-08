@@ -265,6 +265,7 @@ def create_app(out_dir: str = ".", token: str | None = None,
     cancels: dict[str, threading.Event] = {}
     burning: set[str] = set()   # job ids whose subtitles are being (re)burned
     burn_info: dict[str, str] = {}   # job id -> "37% · 2.1x · ETA 1:20" for a re-burn
+    burn_stops: dict[str, threading.Event] = {}   # job id -> cancel event of its re-burn
     jobopts: dict[str, dict] = {}   # job id -> opts, so retry re-runs with the same settings
                                     # (in-memory: forgotten on restart; retry then falls back to url+format)
     # --- scheduler: cap concurrency so jobs queue, and can be paused / reordered ---
@@ -545,6 +546,15 @@ def create_app(out_dir: str = ".", token: str | None = None,
                 ev.set()
         return {"ok": True}
 
+    @app.post("/api/jobs/{job_id}/burn/cancel")
+    def cancel_burn(job_id: str, request: Request):
+        """Stop the subtitle editor's re-burn (the downloaded video is untouched)."""
+        require_auth(request)
+        ev = burn_stops.get(job_id)
+        if ev:
+            ev.set()
+        return {"ok": bool(ev)}
+
     @app.post("/api/jobs/{job_id}/pause")
     def pause_job(job_id: str, request: Request):
         require_auth(request)
@@ -683,6 +693,8 @@ def create_app(out_dir: str = ".", token: str | None = None,
         if style:
             opts["sub_style"] = style
 
+        stop = burn_stops[job_id] = threading.Event()
+
         def _work():
             burning.add(job_id)
             try:
@@ -693,13 +705,16 @@ def create_app(out_dir: str = ".", token: str | None = None,
                             x for x in (f"{pct:.0f}%" if pct else "", label,
                                         f"ETA {eta}" if eta else "") if x)
 
-                    burned = Orchestrator(st2, out_dir)._burn(j.files, opts, on_progress=_info)
+                    burned = Orchestrator(st2, out_dir)._burn(j.files, opts, on_progress=_info,
+                                                                cancel=stop)
                     if burned:
                         j.files = [f for f in j.files if f != burned] + [burned]
                         st2.save(j)
             finally:
                 burning.discard(job_id)
                 burn_info.pop(job_id, None)
+                if burn_stops.get(job_id) is stop:
+                    burn_stops.pop(job_id, None)
 
         threading.Thread(target=_work, daemon=True).start()
         return {"ok": True, "burning": True}

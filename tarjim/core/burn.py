@@ -124,10 +124,13 @@ def niced(cmd: list[str]) -> tuple[list[str], dict]:
     return ([nice, "-n", "10", *cmd] if nice else cmd), {}
 
 
-def _ffmpeg(*args: str, on_progress=None, duration: float | None = None) -> int:
+def _ffmpeg(*args: str, on_progress=None, duration: float | None = None, cancel=None) -> int:
     """Run ffmpeg quietly. With ``on_progress`` and the input ``duration`` it reports
-    ``on_progress(percent, speed, eta)`` about twice a second (ffmpeg ``-progress``)."""
-    pre = ["-progress", "pipe:1", "-nostats"] if on_progress and duration else []
+    ``on_progress(percent, speed, eta)`` about twice a second (ffmpeg ``-progress``);
+    setting the ``cancel`` event stops it within ~0.5 s (returns -1)."""
+    report = bool(on_progress and duration)
+    # -progress also gives the loop a tick to notice ``cancel``
+    pre = ["-progress", "pipe:1", "-nostats"] if report or cancel is not None else []
     cmd, kw = niced(["ffmpeg", "-nostdin", "-y", "-hide_banner", "-loglevel", "error", *pre, *args])
     try:
         if not pre:
@@ -135,12 +138,16 @@ def _ffmpeg(*args: str, on_progress=None, duration: float | None = None) -> int:
         with subprocess.Popen(cmd, stdout=subprocess.PIPE, text=True, **kw) as p:
             done, speed = 0.0, ""
             for line in p.stdout:
+                if cancel is not None and cancel.is_set():
+                    p.terminate()
+                    p.wait()
+                    return -1
                 key, _, val = line.strip().partition("=")
                 if key == "out_time_us" and val.lstrip("-").isdigit():
                     done = max(int(val) / 1e6, 0.0)
                 elif key == "speed":
                     speed = val if val.endswith("x") else ""
-                elif key == "progress":
+                elif key == "progress" and report:
                     on_progress(*_progress_values(done, duration, speed))
             return p.wait()
     except OSError:
@@ -306,9 +313,10 @@ WAITING = "بانتظار دور الترميز · Waiting to encode"
 
 
 def burn(video, ass_file, out_path, *, crf: int = 18, hwaccel: str | None = None,
-         max_size_mb: float | None = None, on_progress=None) -> bool:
+         max_size_mb: float | None = None, on_progress=None, cancel=None) -> bool:
     """Burn an ASS subtitle file into the video with full Arabic shaping.
-    ``on_progress(percent, speed, eta)`` follows the encode."""
+    ``on_progress(percent, speed, eta)`` follows the encode; setting the ``cancel``
+    event stops it (also while queued) and removes the partial file."""
     duration = ffprobe_duration(video)
     bitrate = compute_bitrate_k(video, max_size_mb) if max_size_mb else None
     enc = _encoder_args(crf, hwaccel, bitrate, video)
@@ -316,20 +324,26 @@ def burn(video, ass_file, out_path, *, crf: int = 18, hwaccel: str | None = None
     if not _ENCODE_SLOT.acquire(blocking=False):
         if on_progress:
             on_progress(0.0, WAITING, "")
-        _ENCODE_SLOT.acquire()
+        while not _ENCODE_SLOT.acquire(timeout=0.5):
+            if cancel is not None and cancel.is_set():
+                return False          # never started: an earlier burned file stays
+    ok = False
     try:
         code = _ffmpeg("-i", str(video), "-vf", ass_filter_expr(ass_file), *enc,
                        "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "192k",
                        "-movflags", "+faststart", str(out_path),
-                       on_progress=on_progress, duration=duration)
+                       on_progress=on_progress, duration=duration, cancel=cancel)
+        ok = code == 0 and Path(out_path).exists()
     finally:
         _ENCODE_SLOT.release()
-    return code == 0 and Path(out_path).exists()
+        if not ok:                    # canceled / failed / Ctrl+C: no half-written video
+            Path(out_path).unlink(missing_ok=True)
+    return ok
 
 
 def burn_subtitles(video, srt, out_path, *, style: dict | None = None, crf: int = 18,
                    hwaccel: str | None = None, max_size_mb: float | None = None,
-                   secondary_srt=None, on_progress=None) -> bool:
+                   secondary_srt=None, on_progress=None, cancel=None) -> bool:
     """High-level: SRT(s) -> styled ASS (optionally dual) -> burned MP4.
 
     With ``secondary_srt`` the primary language is placed on the bottom and the
@@ -350,7 +364,7 @@ def burn_subtitles(video, srt, out_path, *, style: dict | None = None, crf: int 
             ass_final = ass_dual
     try:
         return burn(video, ass_final, out_path, crf=crf, hwaccel=hwaccel,
-                    max_size_mb=max_size_mb, on_progress=on_progress)
+                    max_size_mb=max_size_mb, on_progress=on_progress, cancel=cancel)
     finally:
         for f in (work / "_tarjim_burn.ass", work / "_tarjim_burn_top.ass",
                   work / "_tarjim_burn_dual.ass"):

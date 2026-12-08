@@ -326,7 +326,7 @@ function render(jobs){
       ? `<div class="files">${j.files.map(f=>`<span>${esc(base(f))}</span>`).join('')}</div>` : '';
     const done = j.state==='completed';
     const failed = j.state==='failed' || j.state==='canceled';
-    const btns = j.burning ? `<span class="meta">${esc(j.burn_info||'جارٍ الحرق… · Burning…')}</span>`
+    const btns = j.burning ? `<span class="meta">${esc(j.burn_info||'جارٍ الحرق… · Burning…')}</span><button class="x" data-burnx="${esc(j.id)}">إلغاء الحرق · Stop burn</button>`
       : done ? `<button class="x" data-ed="${esc(j.id)}">✎ الترجمة · Subtitles</button>` : '';
     return `<div class="job">
       <div class="jtop"><span class="u">${esc(j.url)}</span>
@@ -345,6 +345,7 @@ function render(jobs){
     </div>`;
   }).join('');
   box.querySelectorAll('[data-id]').forEach(b=> b.onclick=()=> jpost('/api/jobs/'+b.dataset.id+'/cancel'));
+  box.querySelectorAll('[data-burnx]').forEach(b=> b.onclick=()=> jpost('/api/jobs/'+b.dataset.burnx+'/burn/cancel').then(tick));
   box.querySelectorAll('[data-ed]').forEach(b=> b.onclick=()=> openEditor(b.dataset.ed));
   box.querySelectorAll('[data-retry]').forEach(b=> b.onclick=()=> jpost('/api/jobs/'+b.dataset.retry+'/retry').then(tick));
   box.querySelectorAll('[data-rm]').forEach(b=> b.onclick=()=> jpost('/api/jobs/'+b.dataset.rm+'/remove').then(tick));

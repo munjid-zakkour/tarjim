@@ -36,7 +36,7 @@ def test_retry_from_failed():
 
 
 def test_cancel_from_active_states():
-    for start in (S.QUEUED, S.PROBING, S.READY, S.DOWNLOADING, S.PAUSED):
+    for start in (S.QUEUED, S.PROBING, S.READY, S.DOWNLOADING, S.PAUSED, S.POSTPROCESSING):
         assert can_transition(start, S.CANCELED), start
 
 
