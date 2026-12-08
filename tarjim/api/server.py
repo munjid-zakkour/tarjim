@@ -79,6 +79,9 @@ def _opts_from(data: dict) -> dict:
         opts["audio_only"] = True
     if "ensure_arabic" in data:  # the page sends an explicit on/off
         opts["ensure_arabic"] = data["ensure_arabic"] is True
+    gen = str(data.get("gen_langs") or "").lower().replace(" ", "")
+    if gen and len(gen) <= 40 and re.fullmatch(r"[a-z]{2,3}(,[a-z]{2,3})*", gen):
+        opts["gen_langs"] = gen
     if data.get("embed_subs"):
         opts["subtitles"] = opts["embed_subs"] = True
     tracks = data.get("tracks")

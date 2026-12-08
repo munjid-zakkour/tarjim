@@ -26,6 +26,7 @@ dependencies = ["typer>=0.12", "send2trash>=1.8"]
 web = ["fastapi>=0.110", "uvicorn[standard]>=0.29"]
 tui = ["textual>=0.60"]
 translate = ["argostranslate"]
+ai = ["anthropic>=2.18"]
 dev = ["pytest>=8", "ruff>=0.6", "httpx", "textual>=0.60"]
 
 [project.urls]
