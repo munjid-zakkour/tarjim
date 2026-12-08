@@ -117,22 +117,29 @@ def _dead_pid() -> int:
 def test_owner_alive():
     from tarjim.core.job import owner_alive
     assert owner_alive(os.getpid())
+    from tarjim.core.job import RUN_ID
+    assert owner_alive(os.getpid(), RUN_ID) and not owner_alive(os.getpid(), "old-run")
     assert not owner_alive(0) and not owner_alive(_dead_pid())
 
 
 def test_fail_orphans_only_touches_dead_owners():
     """A run that was closed/crashed mid-download leaves the job "downloading" forever;
     a job another live process is running must be left alone."""
+    from tarjim.core.job import RUN_ID
+
     with Store(":memory:") as st:
         orphan = Job(url="https://x/a", state=S.DOWNLOADING, pid=_dead_pid(), progress=40)
         unowned = Job(url="https://x/b", state=S.QUEUED, updated_at=1.0)   # pid 0, long quiet
         recent = Job(url="https://x/e", state=S.DOWNLOADING)        # pid 0, just changed:
                                                                     # an older Tarjim may run it
-        live = Job(url="https://x/c", state=S.POSTPROCESSING, pid=os.getpid())
+        live = Job(url="https://x/c", state=S.POSTPROCESSING, pid=os.getpid(), run=RUN_ID)
+        # a restarted container: same pid (often 1), but the job is from the previous run
+        reused = Job(url="https://x/f", state=S.DOWNLOADING, pid=os.getpid(), run="old-run")
         done = Job(url="https://x/d", state=S.COMPLETED, pid=_dead_pid())
-        for j in (orphan, unowned, live, done, recent):
+        for j in (orphan, unowned, live, done, recent, reused):
             st.save(j)
-        assert st.fail_orphans() == 2
+        assert st.fail_orphans() == 3
+        assert st.get(reused.id).state is S.FAILED
         assert st.get(orphan.id).state is S.FAILED and "Retry" in st.get(orphan.id).error
         assert st.get(unowned.id).state is S.FAILED
         assert st.get(recent.id).state is S.DOWNLOADING
@@ -150,4 +157,4 @@ def test_old_database_gets_the_pid_column(tmp_path):
     con.commit()
     con.close()
     with Store(db) as st:                      # reopening migrates it
-        assert st.list()[0].pid == 0
+        assert st.list()[0].pid == 0 and st.list()[0].run == ""

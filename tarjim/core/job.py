@@ -47,12 +47,18 @@ TERMINAL = {S.COMPLETED, S.CANCELED}
 RESUMABLE = {S.QUEUED, S.PROBING, S.READY, S.DOWNLOADING, S.PAUSED, S.POSTPROCESSING}
 
 
-def owner_alive(pid: int) -> bool:
-    """Is the process that owns a job (``Job.pid``) still running? 0 = unknown -> no."""
+# This process's run: a restarted container gets the same pid (often 1), so the pid
+# alone would make the previous run's jobs look like ours.
+RUN_ID = uuid.uuid4().hex
+
+
+def owner_alive(pid: int, run: str | None = None) -> bool:
+    """Is the process that owns a job (``Job.pid`` / ``Job.run``) still running?
+    0 = unknown -> no. With ``run``, our own pid counts only for jobs of this run."""
     if pid <= 0:
         return False
     if pid == os.getpid():
-        return True
+        return run is None or run == RUN_ID
     if os.name == "nt":   # os.kill would terminate it on Windows: ask, don't signal
         import ctypes
         k32 = ctypes.windll.kernel32
@@ -99,6 +105,7 @@ class Job:
     updated_at: float = field(default_factory=time.time)
     opts: dict = field(default_factory=dict)  # download options, so resume/retry keep them
     pid: int = 0      # the process working on it: a dead one means it was interrupted
+    run: str = ""     # that process's RUN_ID (tells a reused pid apart)
 
     def transition(self, to: JobState) -> Job:
         to = JobState(to)
