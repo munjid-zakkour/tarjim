@@ -39,7 +39,7 @@ def test_bundled_arabic_font_is_shipped_and_used():
 
 
 def test_encoder_args_crf_hw_and_bitrate():
-    assert burn._encoder_args(18, None, None) == ["-c:v", "libx264", "-preset", "medium", "-crf", "18"]
+    assert burn._encoder_args(18, None, None) == ["-c:v", "libx264", "-preset", "veryfast", "-crf", "18"]
     assert burn._encoder_args(18, "videotoolbox", None)[:2] == ["-c:v", "h264_videotoolbox"]
     br = burn._encoder_args(20, None, 800)
     assert "-b:v" in br and "800k" in br       # size-cap path uses target bitrate, not crf

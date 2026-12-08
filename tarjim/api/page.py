@@ -326,7 +326,7 @@ function render(jobs){
       ? `<div class="files">${j.files.map(f=>`<span>${esc(base(f))}</span>`).join('')}</div>` : '';
     const done = j.state==='completed';
     const failed = j.state==='failed' || j.state==='canceled';
-    const btns = j.burning ? '<span class="meta">جارٍ الحرق… · Burning…</span>'
+    const btns = j.burning ? `<span class="meta">${esc(j.burn_info||'جارٍ الحرق… · Burning…')}</span>`
       : done ? `<button class="x" data-ed="${esc(j.id)}">✎ الترجمة · Subtitles</button>` : '';
     return `<div class="job">
       <div class="jtop"><span class="u">${esc(j.url)}</span>

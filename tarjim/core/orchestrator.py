@@ -54,6 +54,11 @@ def _western_sidecars(files: list[str]) -> None:
     for s in ([*_sidecars(video).values()] if video else []) + [f for f in files if f.endswith(".srt")]:
         western_digits_file(s)
 
+# Post-processing labels shown in place of the download speed (CLI line, web job card).
+TRANSCRIBING = "تفريغ الكلام · Transcribing"
+TRANSLATING = "ترجمة · Translating → {}"
+BURNING = "حرق الترجمة · Burning"
+
 # Options that change subtitle content/tracks after download: with --embed-subs
 # Tarjim then muxes the processed tracks itself instead of letting yt-dlp embed raw ones.
 _SUB_PROCESSING = ("burn", "clean_subs", "sub_offset", "ar_normalize", "translate",
@@ -153,6 +158,7 @@ class Orchestrator:
         self.http = http or HttpEngine()
         self.gallery = gallery or GalleryDlEngine()
         self.torrent = torrent or TorrentEngine()
+        self._stage = lambda label="", pct=0.0, eta="": None   # set per run (UI status)
 
     def select_engine(self, url: str, opts: dict):
         if opts.get("engine") == "http":
@@ -203,11 +209,19 @@ class Orchestrator:
             if on_progress:
                 on_progress(ev)
 
+        def _stage(label: str = "", pct: float = 0.0, eta: str = ""):
+            """Post-processing status for the UI: what runs now, and % / ETA when known."""
+            job.progress, job.speed, job.eta = pct, label, eta
+            if on_progress:
+                on_progress(ProgressEvent(percent=pct, speed=label, eta=eta, stage="postprocessing"))
+
+        self._stage = _stage
         res: EngineResult = engine.download(job.url, job.out_dir, opts, on_progress=_prog, cancel=cancel)
         job.engine_cmd_redacted = res.cmd_redacted
         if res.ok:
             job.files = res.files
             job.transition(JobState.POSTPROCESSING)
+            _stage()                     # drop the download's 100% / speed / ETA
             self.store.save(job)
             _western_sidecars(res.files)
             if (opts.get("ensure_arabic") or opts.get("gen_langs")) and not opts.get("audio_only"):
@@ -266,6 +280,7 @@ class Orchestrator:
             src_lang = next((k for k in by_lang if base_lang(k) == "en"), next(iter(by_lang)))
             src = by_lang[src_lang]
         else:   # no captions at all: transcribe (language auto-detected)
+            self._stage(TRANSCRIBING)
             try:
                 src, src_lang = transcribe.transcribe_beside(
                     video, video.parent, model=opts.get("whisper_model"))
@@ -278,6 +293,7 @@ class Orchestrator:
             if base_lang(frm) == tgt:
                 continue
             out = video.with_name(f"{video.stem}.{tgt}.srt")
+            self._stage(TRANSLATING.format(tgt))
             if subs_mod.translate_file(src, out, frm, tgt):
                 made.append(str(out))
             else:
@@ -310,6 +326,7 @@ class Orchestrator:
                 by_lang[loaded[0]] = loaded[1]
         whispered, created = False, []
         if not by_lang and (opts.get("whisper") or opts.get("auto_burn")):
+            self._stage(TRANSCRIBING)
             try:   # whisper.cpp (GPU when available), whisperx fallback; auto language
                 from .transcribe import transcribe_beside
                 srt, wlang = transcribe_beside(video, video.parent, lang=opts.get("whisper_lang"),
@@ -323,6 +340,7 @@ class Orchestrator:
         if by_lang and tgt and tgt not in by_lang:  # offline, machine quality; kept as a sidecar
             srcl, srcp = next(iter(by_lang.items()))
             dst = video.with_name(f"{video.stem}.{tgt}.srt")
+            self._stage(TRANSLATING.format(tgt))
             if subs_mod.translate_file(srcp, dst, srcl if srcl != "und" else "en", tgt):
                 by_lang[tgt] = dst
                 created.append(str(dst))
@@ -386,20 +404,29 @@ class Orchestrator:
                 l1, l2 = pairs[0]
                 primary, secondary = by_lang.get(l1) or primary, by_lang.get(l2)
             out_path = video.with_name(f"{video.stem}.burned.mp4")
+            self._stage(BURNING)
+
+            def _burning(pct: float, speed: str, eta: str):
+                self._stage(speed if speed == burn_mod.WAITING else f"{BURNING} {speed}".strip(),
+                            pct, eta)
+
             ok = burn_mod.burn_subtitles(
                 video, primary, out_path,
                 style=opts.get("sub_style"), crf=int(opts.get("crf") or 18),
                 hwaccel=opts.get("hwaccel"),
                 max_size_mb=(float(opts["max_size"]) if opts.get("max_size") else None),
-                secondary_srt=secondary,
+                secondary_srt=secondary, on_progress=_burning,
             )
             return (str(out_path) if ok and out_path.exists() else None), added
         finally:
             shutil.rmtree(scratch, ignore_errors=True)
 
-    def _burn(self, files: list[str], opts: dict) -> str | None:
+    def _burn(self, files: list[str], opts: dict, on_progress=None) -> str | None:
         """Burn subtitles into the downloaded video (Arabic shaping). Returns the
-        burned file path, or None if there is no video or no usable subtitle."""
+        burned file path, or None if there is no video or no usable subtitle.
+        ``on_progress(label, percent, eta)`` follows it (the web editor's re-burn)."""
+        if on_progress:
+            self._stage = on_progress
         return self._subtitles(files, {**opts, "burn": True, "_self_mux": False})[0]
 
     def resume_all(self, opts: dict, on_progress=None) -> list[Job]:

@@ -262,6 +262,7 @@ def create_app(out_dir: str = ".", token: str | None = None,
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
     cancels: dict[str, threading.Event] = {}
     burning: set[str] = set()   # job ids whose subtitles are being (re)burned
+    burn_info: dict[str, str] = {}   # job id -> "37% · 2.1x · ETA 1:20" for a re-burn
     jobopts: dict[str, dict] = {}   # job id -> opts, so retry re-runs with the same settings
                                     # (in-memory: forgotten on restart; retry then falls back to url+format)
     # --- scheduler: cap concurrency so jobs queue, and can be paused / reordered ---
@@ -356,7 +357,8 @@ def create_app(out_dir: str = ".", token: str | None = None,
         waiting = job.id in order and job.id not in paused and job.id not in running
         pos = ([i for i in order if i not in paused].index(job.id) + 1
                if waiting else None)
-        return {"burning": job.id in burning, "paused": job.id in paused,
+        return {"burning": job.id in burning, "burn_info": burn_info.get(job.id, ""),
+                "paused": job.id in paused,
                 "waiting": waiting, "pos": pos}
 
     def _run_job(job, opts: dict) -> None:
@@ -370,9 +372,10 @@ def create_app(out_dir: str = ".", token: str | None = None,
                 with Store(db_path) as st2:
                     last = [0.0]
 
-                    def _persist(_pev):
+                    def _persist(pev):
                         now = time.monotonic()
-                        if now - last[0] >= 0.5:
+                        # stage changes (and ffmpeg's ~2/s ticks) always; downloads throttled
+                        if pev.stage == "postprocessing" or now - last[0] >= 0.5:
                             last[0] = now
                             st2.save(job)
 
@@ -683,12 +686,18 @@ def create_app(out_dir: str = ".", token: str | None = None,
             try:
                 with Store(db_path) as st2:
                     j = st2.get(job_id)
-                    burned = Orchestrator(st2, out_dir)._burn(j.files, opts)
+                    def _info(label="", pct=0.0, eta=""):
+                        burn_info[job_id] = "  ·  ".join(
+                            x for x in (f"{pct:.0f}%" if pct else "", label,
+                                        f"ETA {eta}" if eta else "") if x)
+
+                    burned = Orchestrator(st2, out_dir)._burn(j.files, opts, on_progress=_info)
                     if burned:
                         j.files = [f for f in j.files if f != burned] + [burned]
                         st2.save(j)
             finally:
                 burning.discard(job_id)
+                burn_info.pop(job_id, None)
 
         threading.Thread(target=_work, daemon=True).start()
         return {"ok": True, "burning": True}
