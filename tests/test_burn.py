@@ -137,6 +137,35 @@ def test_orchestrator_burn_selects_and_appends(tmp_path, monkeypatch):
         assert calls["primary"].endswith(".ar.srt") and calls["secondary"].endswith(".en.srt")
 
 
+
+def test_orchestrator_burn_failure_is_reported(tmp_path, monkeypatch):
+    """A failed encode, or hard mode with no subtitles, completes with a warning — not silently."""
+    from tarjim.core.job import JobState
+    from tarjim.core.orchestrator import Orchestrator
+    from tarjim.engines.base import EngineResult
+    from tarjim.store import Store
+
+    video = _fake_media(tmp_path)
+    monkeypatch.setattr(burn, "burn_subtitles", lambda *a, **kw: False)
+
+    class Eng:
+        name = "fake"
+        def download(self, url, out_dir, opts, on_progress=None, cancel=None):
+            return EngineResult(ok=True, files=[video])
+
+    with Store(":memory:") as st:
+        orch = Orchestrator(st, out_dir=str(tmp_path), ytdlp=Eng(), http=Eng())
+        job = orch.run(orch.add("https://x.com/v"), {"burn": True, "dual": "ar+en"})
+        assert job.state == JobState.COMPLETED and "burning failed" in job.error
+        assert any(f.endswith(".ar+en.srt") for f in job.files)   # finished steps stay listed
+        with pytest.raises(RuntimeError, match="burning failed"):
+            orch._burn([video], {})                                # the web re-burn
+
+        for srt in tmp_path.glob("*.srt"):
+            srt.unlink()
+        job = orch.run(orch.add("https://x.com/v"), {"burn": True})
+        assert job.state == JobState.COMPLETED and job.error == "no subtitles to burn"
+
 # ---- presets, max-height, doctor helpers -------------------------------------
 
 def test_builtin_presets_and_store_override():
