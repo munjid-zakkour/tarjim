@@ -729,7 +729,9 @@ def create_app(out_dir: str = ".", token: str | None = None,
         if not job or not find_video(job.files):
             raise HTTPException(404, "no downloaded video to burn")
         data = await request.json() or {}
-        opts = _burn_opts(data, {"burn": True})
+        # the job's own size cap / quality / encoder still apply to a re-burn
+        opts = _burn_opts(data, {k: job.opts[k] for k in ("max_size", "crf", "hwaccel")
+                                 if job.opts.get(k)} | {"burn": True})
 
         stop = burn_stops[job_id] = threading.Event()
 
@@ -738,6 +740,9 @@ def create_app(out_dir: str = ".", token: str | None = None,
             try:
                 with Store(db_path) as st2:
                     j = st2.get(job_id)
+                    if j is None:     # removed before the burn started
+                        return
+
                     def _info(label="", pct=0.0, eta=""):
                         burn_info[job_id] = "  ·  ".join(
                             x for x in (f"{pct:.0f}%" if pct else "", label,
@@ -748,10 +753,11 @@ def create_app(out_dir: str = ".", token: str | None = None,
                                                                     on_progress=_info, cancel=stop)
                     except Exception as e:  # noqa: BLE001 (a thread: show it on the job)
                         j.error = f"burn failed: {e}"
-                        st2.save(j)
-                        return
-                    if burned:
+                    else:
+                        if not burned:
+                            return
                         j.files = [f for f in j.files if f != burned] + [burned]
+                    if st2.get(job_id) is not None:   # removed during the burn: don't bring it back
                         st2.save(j)
             finally:
                 burning.discard(job_id)

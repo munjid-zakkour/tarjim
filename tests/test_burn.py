@@ -87,6 +87,21 @@ def test_size_target_reencodes_once_when_over(tmp_path, monkeypatch):
         assert burn.burn("v.mp4", "s.ass", out, max_size_mb=0.01)       # 10,000 bytes
         assert len(rates) == calls and out.exists() and rates == sorted(rates, reverse=True)
 
+
+def test_failed_burn_keeps_the_previous_burned_file(tmp_path, monkeypatch):
+    """A re-burn that fails or is canceled must not delete the burn that already worked."""
+    monkeypatch.setattr(burn, "ffprobe_duration", lambda _v: 1.0)
+
+    def fake_ffmpeg(*args, **kw):
+        Path(args[-1]).write_bytes(b"half")          # partial output, then an error
+        return 1
+    monkeypatch.setattr(burn, "call_ffmpeg", fake_ffmpeg)
+    out = tmp_path / "v.burned.mp4"
+    out.write_bytes(b"good")
+    assert not burn.burn("v.mp4", "s.ass", out)
+    assert out.read_bytes() == b"good" and [p.name for p in tmp_path.iterdir()] == [out.name]
+
+
 def test_compute_bitrate_k(monkeypatch):
     monkeypatch.setattr(burn, "ffprobe_duration", lambda _v: 600.0)
     # decimal MB, 3% margin, the burn's 192k audio
