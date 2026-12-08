@@ -4,6 +4,7 @@ download archive, so an item is queued at most once.
 """
 from __future__ import annotations
 
+import json
 import subprocess
 import time
 from collections.abc import Callable
@@ -32,6 +33,21 @@ def ytdlp_list_entries(url: str, binary: str = "yt-dlp") -> list[tuple[str, str]
             if eid and eurl:
                 entries.append((eid, eurl))
     return entries
+
+
+def ytdlp_formats(url: str, binary: str = "yt-dlp") -> list[int]:
+    """Real video heights this URL offers, highest first (for the quality picker)."""
+    guard_url(url)
+    argv = engine_args(
+        [binary, "-J", "--no-playlist", "--no-warnings", "--ignore-config"], [url])
+    out = subprocess.run(argv, capture_output=True, text=True, timeout=120)
+    try:
+        info = json.loads(out.stdout)
+    except (json.JSONDecodeError, ValueError):
+        return []
+    heights = {int(f["height"]) for f in (info.get("formats") or [])
+               if f.get("height") and f.get("vcodec") not in (None, "none")}
+    return sorted(heights, reverse=True)
 
 
 class SubscriptionManager:

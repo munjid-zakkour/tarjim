@@ -22,6 +22,7 @@ from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse, Str
 from ..core import subs as _subs
 from ..core.burn import ass_colour
 from ..core.orchestrator import _TRUE, Orchestrator, _find_video, _sub_lang_of
+from ..core.subscriptions import ytdlp_formats
 from ..security import OutsideRoot, resolve_within_root
 from ..store import Store, default_db_path
 from .page import APP_JS, FAVICON_SVG, render_index
@@ -143,6 +144,15 @@ def create_app(out_dir: str = ".", token: str | None = None,
                 yield _events_payload(db_path, burning)
                 await asyncio.sleep(1.0)
         return StreamingResponse(gen(), media_type="text/event-stream")
+
+    @app.get("/api/formats")
+    def formats(request: Request):
+        require_auth(request)
+        url = request.query_params.get("url", "")
+        try:
+            return {"heights": ytdlp_formats(url)}
+        except Exception as e:  # noqa: BLE001 (bad/unsafe url or probe failure)
+            raise HTTPException(400, str(e)) from e
 
     @app.post("/api/jobs")
     async def create_job(request: Request):
