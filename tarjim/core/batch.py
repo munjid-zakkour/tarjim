@@ -5,6 +5,7 @@ run at once without sharing a connection.
 """
 from __future__ import annotations
 
+from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 
 from ..store import Store
@@ -20,6 +21,16 @@ def number_prefix(i: int, start: int, total: int) -> str:
     return f"{start + i:0{max(2, len(str(start + total - 1)))}d} - "
 
 
+def number_shared_names(opts_list: list[dict], start: int = 1) -> list[dict]:
+    """Items that would share one output name (``-n`` on several URLs) get their position
+    as a prefix (01 - …), so they don't overwrite each other. Changes and returns the list."""
+    seen = Counter(o.get("name") for o in opts_list if o.get("name"))
+    for i, o in enumerate(opts_list):
+        if seen[o.get("name")] > 1 and not o.get("name_prefix"):
+            o["name_prefix"] = number_prefix(i, start, len(opts_list))
+    return opts_list
+
+
 def download_many(db_path, out_dir: str, urls, opts=None, max_workers: int = 3,
                   orch_factory=None, number_start: int | None = None) -> list[dict]:
     """Run `urls` with up to `max_workers` concurrent downloads. Returns a
@@ -29,10 +40,14 @@ def download_many(db_path, out_dir: str, urls, opts=None, max_workers: int = 3,
     factory = orch_factory or _default_factory
     urls = list(urls)
 
-    def work(i: int, url: str) -> dict:
-        o = dict(opts)
-        if number_start is not None:
+    per = [dict(opts) for _ in urls]
+    if number_start is not None:
+        for i, o in enumerate(per):
             o["name_prefix"] = number_prefix(i, number_start, len(urls))
+    number_shared_names(per)
+
+    def work(i: int, url: str) -> dict:
+        o = per[i]
         with Store(db_path) as st:
             orch = factory(st, out_dir)
             job = orch.add(url, **o)         # raises on an unsafe/invalid URL
