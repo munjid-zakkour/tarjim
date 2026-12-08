@@ -71,6 +71,40 @@ def ass_colour(value: str) -> str:
     return f"&H00{bb}{gg}{rr}".upper()
 
 
+STYLE_RANGE = {"font_size": (8, 200), "margin_v": (0, 1000), "outline": (0.0, 20.0),
+               "shadow": (0.0, 10.0), "font_size_top": (8, 200)}
+
+
+def make_style(*, font=None, size=None, size_top=None, colour=None, outline_colour=None,
+               outline=None, shadow=None, margin=None) -> dict:
+    """Burn style dict from CLI flags or web controls: unset keys omitted, numbers clamped
+    to STYLE_RANGE, unparseable numbers ignored."""
+    style: dict = {}
+    if font:
+        style["font"] = str(font)
+    if colour:
+        style["primary_colour"] = ass_colour(colour)
+    if outline_colour:
+        style["outline_colour"] = ass_colour(outline_colour)
+    for key, value, cast in (("font_size", size, int), ("font_size_top", size_top, int),
+                             ("outline", outline, float), ("shadow", shadow, float),
+                             ("margin_v", margin, int)):
+        if value in (None, ""):
+            continue
+        try:
+            lo, hi = STYLE_RANGE[key]
+            style[key] = min(max(cast(value), lo), hi)
+        except (TypeError, ValueError, OverflowError):
+            pass
+    return style
+
+
+def pick_hwaccel(hw: bool = False, crf=None, hwaccel: str | None = None) -> str | None:
+    """Burn encoder choice: an explicit backend wins; --hw means auto-detect; a typed CRF
+    asks for x264's quality control (macOS burns otherwise default to hardware)."""
+    return hwaccel or ("auto" if hw else None) or ("cpu" if crf is not None else None)
+
+
 def has_libass() -> bool:
     """ffmpeg must expose the `ass` filter (libass) to burn with shaping=complex."""
     try:

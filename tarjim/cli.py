@@ -16,41 +16,18 @@ import typer
 import typer.main
 
 from . import WEB_PORT, __version__
+from .core.burn import make_style, pick_hwaccel
 from .core.job import JobState
 from .core.orchestrator import Orchestrator
 from .core.subscriptions import SubscriptionManager
 from .engines.base import ProgressEvent
-from .store import Store, default_db_path
+from .store import Store, archive_path, default_db_path
 
 app = typer.Typer(add_completion=False, help="Tarjim — video + subtitles → MP4 (Arabic-first).")
 
 
 def _store() -> Store:
     return Store()
-
-
-def _sub_style(font=None, size=None, color=None, outline=None, margin=None,
-               outline_colour=None, shadow=None, size_top=None) -> dict:
-    """Build a burn style dict from CLI/web inputs (empty keys omitted)."""
-    from .core.burn import ass_colour
-    style: dict = {}
-    if font:
-        style["font"] = font
-    if size:
-        style["font_size"] = int(size)
-    if size_top:
-        style["font_size_top"] = int(size_top)
-    if color:
-        style["primary_colour"] = ass_colour(color)
-    if outline_colour:
-        style["outline_colour"] = ass_colour(outline_colour)
-    if outline is not None:
-        style["outline"] = float(outline)
-    if shadow is not None:
-        style["shadow"] = float(shadow)
-    if margin is not None:
-        style["margin_v"] = int(margin)
-    return style
 
 
 _LANG_CODE = re.compile(r"[A-Za-z]{2,3}")   # ISO 639-1/-3, used in sidecar file names
@@ -82,9 +59,10 @@ def _build_opts(p: dict, store: Store) -> dict:
         translate=p.get("translate"), max_height=p.get("max_height"),
         clean_subs=p.get("clean_subs"), sub_offset=p.get("sub_offset"),
         ar_normalize=p.get("ar_normalize"),
-        sub_style=(_sub_style(p.get("sub_font"), p.get("sub_size"), p.get("sub_color"),
-                              p.get("sub_outline"), p.get("sub_margin"), p.get("outline_colour"),
-                              p.get("shadow"), p.get("font_size_top")) or None),
+        sub_style=(make_style(font=p.get("sub_font"), size=p.get("sub_size"),
+                              size_top=p.get("font_size_top"), colour=p.get("sub_color"),
+                              outline_colour=p.get("outline_colour"), outline=p.get("sub_outline"),
+                              shadow=p.get("shadow"), margin=p.get("sub_margin")) or None),
         whisper=p.get("whisper"), whisper_lang=p.get("whisper_lang"),
         whisper_model=p.get("whisper_model"),
         sponsorblock_mark=(True if p.get("sponsorblock") else None),
@@ -94,9 +72,7 @@ def _build_opts(p: dict, store: Store) -> dict:
         concurrent_fragments=(p.get("concurrent") or None), aria2c=p.get("aria2c"),
         engine=("gallery-dl" if p.get("gallery") else "http" if p.get("direct") else None),
         recode_video=p.get("recode"), remux_video=p.get("remux"), live=p.get("live"),
-        # a --crf you type asks for x264's quality control (macOS burns default to hardware)
-        hwaccel=(p.get("hwaccel") or ("auto" if p.get("hw") else None)
-                 or ("cpu" if p.get("crf") is not None else None)),
+        hwaccel=pick_hwaccel(p.get("hw"), p.get("crf"), p.get("hwaccel")),
         loudnorm=p.get("loudnorm"),
     )
     opts = {**_MODES.get(mode, {}), **{k: v for k, v in raw.items() if v}}
@@ -120,8 +96,7 @@ def _build_opts(p: dict, store: Store) -> dict:
     if archive is None:
         archive = (store.get_setting("archive") or "") == "on"
     if archive:
-        from .store import app_data_dir
-        opts["archive"] = str(app_data_dir() / "archive.txt")
+        opts["archive"] = str(archive_path())
     preset = p.get("preset") or store.get_setting("default_preset")
     if preset:
         from .core.presets import resolve as _resolve_preset
