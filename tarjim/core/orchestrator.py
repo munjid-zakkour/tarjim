@@ -36,6 +36,9 @@ def _is_torrent(url: str) -> bool:
 TRUTHY = {"on", "1", "true", "yes"}
 
 
+# job.error of a job skipped because it is in the download archive (the page translates it)
+SKIPPED = "already-downloaded"
+
 class Orchestrator:
     def __init__(self, store: Store, out_dir: str = ".",
                  ytdlp: YtDlpEngine | None = None, http: HttpEngine | None = None,
@@ -125,6 +128,12 @@ class Orchestrator:
         started = time.time()
         res: EngineResult = engine.download(job.url, job.out_dir, opts, on_progress=_prog, cancel=cancel)
         job.engine_cmd_redacted = res.cmd_redacted
+        if res.ok and res.skipped:      # downloaded before (archive): nothing to post-process
+            job.error = SKIPPED
+            job.transition(JobState.POSTPROCESSING)
+            job.transition(JobState.COMPLETED)
+            self.store.save(job)
+            return job
         if res.ok:
             job.files = res.files
             job.transition(JobState.POSTPROCESSING)

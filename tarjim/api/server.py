@@ -128,8 +128,15 @@ def _vidsub_opts(data: dict, opts: dict) -> None:
     hw = pick_hwaccel(bool(data.get("hw")), _num(data, "crf", int, 0, 51))
     if hw:
         opts["hwaccel"] = hw
-    if data.get("archive"):
+    # skip what was downloaded before unless the page asks to download it again
+    if data.get("archive") or not data.get("redownload"):
         opts["archive"] = str(archive_path())
+
+
+def _archive_default(st: Store, data: dict) -> None:
+    """`tarjim config archive off` makes the page download again by default, as in the CLI."""
+    if st.get_setting("archive") == "off" and not data.get("archive"):
+        data["redownload"] = True
 
 
 def _opts_from(data: dict) -> dict:
@@ -533,6 +540,7 @@ def create_app(out_dir: str = ".", token: str | None = None,
             return JSONResponse(await _create_many(kind, data))
         url = data.get("url", "")
         with Store(db_path) as st:
+            _archive_default(st, data)
             orch = Orchestrator(st, out_dir)
             try:
                 job = orch.add(url)
@@ -553,6 +561,8 @@ def create_app(out_dir: str = ".", token: str | None = None,
         return await asyncio.to_thread(_queue_items, items, data)
 
     def _queue_items(items: list[tuple[str, dict]], data: dict) -> dict:
+        with Store(db_path) as st:
+            _archive_default(st, data)
         base = _opts_from(data)
         start = _num(data, "start_number", int, 0, 100_000)
         made, errors = [], []

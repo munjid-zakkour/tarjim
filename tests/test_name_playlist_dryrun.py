@@ -57,4 +57,4 @@ def test_playlist_reverse_then_limit_and_burn(monkeypatch):
                                   "--limit", "2", "--reverse", "--burn", "--json"])
     assert res.exit_code == 0
     assert captured["urls"] == ["https://e.com/c", "https://e.com/b"]  # reversed, then first 2
-    assert captured["opts"] == {"burn": True}
+    assert captured["opts"] == {"burn": True, "archive": captured["opts"]["archive"]}  # skip: default

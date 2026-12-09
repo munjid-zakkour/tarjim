@@ -26,6 +26,7 @@ class EngineResult:
     files: list[str] = field(default_factory=list)
     error: str = ""
     cmd_redacted: str = ""
+    skipped: bool = False      # already in the download archive: nothing was fetched
 
 
 ProgressCb = Callable[[ProgressEvent], None]
