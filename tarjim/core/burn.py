@@ -291,19 +291,30 @@ def ffprobe_duration(path) -> float | None:
 def hw_bitrate_k(video) -> int:
     """Hardware-encoder bitrate for this video: 8 Mbps at 1080p30, scaled by pixels^0.75
     and fps^0.6 (bigger frames/more frames need more bits, but less than linearly) —
-    ~4.4M at 720p, ~23M at 4K, ~12M at 1080p60. 8 Mbps if the size can't be read."""
+    ~4.4M at 720p, ~23M at 4K, ~12M at 1080p60. 8 Mbps if the size can't be read.
+
+    Capped at 3x the source's own bitrate: a re-encode can't add detail the source lacks,
+    so a 0.4 Mbps 720p download burned at 4.4M came out 8.5x bigger for nothing. At 3x,
+    VideoToolbox scores SSIM ~0.994 against the source."""
     try:
         r = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries",
-                            "stream=width,height,avg_frame_rate", "-of", "csv=p=0", str(video)],
+                            "stream=width,height,avg_frame_rate,bit_rate:format=bit_rate",
+                            "-of", "csv=p=0", str(video)],
                            capture_output=True, text=True, timeout=30)
-        w, h, rate = (r.stdout or "").strip().splitlines()[0].split(",")[:3]
+        lines = (r.stdout or "").strip().splitlines()
+        w, h, rate, *rest = lines[0].split(",")
         num, _, den = rate.partition("/")
         fps = float(num) / float(den or 1)
         pixels = int(w) * int(h) / (1920 * 1080)
     except (OSError, subprocess.SubprocessError, ValueError, IndexError, ZeroDivisionError):
         return 8000
     fps = min(max(fps, 24.0), 60.0) / 30 if fps > 0 else 1.0
-    return int(min(max(8000 * pixels ** 0.75 * fps ** 0.6, 1500), 50000))
+    k = int(min(max(8000 * pixels ** 0.75 * fps ** 0.6, 1500), 50000))
+    # the video stream's bitrate, else the whole file's (webm/mkv streams often have none)
+    for v in [*rest[:1], *lines[1:2]]:
+        if v.strip().isdigit() and int(v) > 0:
+            return min(k, max(3 * int(v) // 1000, 500))
+    return k
 
 
 def _style_line(name: str, st: dict, size: int, alignment: int, margin_v: int) -> str:
