@@ -21,10 +21,12 @@ import tempfile
 import threading
 from pathlib import Path
 
-# Amiri (SIL OFL) ships inside the package so burning Arabic works even when no
-# Arabic font is installed system-wide; libass is pointed at it via `fontsdir`.
+# Amiri, Cairo and Tajawal (SIL OFL, from github.com/google/fonts, unmodified) ship inside
+# the package so burning Arabic works even when no Arabic font is installed system-wide;
+# libass is pointed at them via `fontsdir`.
 BUNDLED_FONTS_DIR = Path(__file__).resolve().parent.parent / "assets" / "fonts"
-BUNDLED_FONT = "Amiri"
+BUNDLED_FONT = "Amiri"                              # the default
+BUNDLED_FONTS = (BUNDLED_FONT, "Cairo", "Tajawal")
 
 # Default subtitle appearance. Override any key via the ``style`` argument.
 DEFAULT_STYLE: dict = {
@@ -382,7 +384,7 @@ def _ass_escape(value) -> str:
 def ass_filter_expr(ass_path) -> str:
     # shaping=complex is REQUIRED for correct Arabic letter joining and RTL.
     expr = f"ass={_ass_escape(ass_path)}:shaping=complex"
-    if BUNDLED_FONTS_DIR.is_dir():   # let libass use the bundled Amiri with no system install
+    if BUNDLED_FONTS_DIR.is_dir():   # let libass use the bundled fonts with no system install
         expr += f":fontsdir={_ass_escape(BUNDLED_FONTS_DIR)}"
     return expr
 

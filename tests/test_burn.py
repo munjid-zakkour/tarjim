@@ -52,6 +52,8 @@ def test_bundled_arabic_font_is_shipped_and_used():
     # the font + its OFL must exist so burning works without system fonts
     assert (burn.BUNDLED_FONTS_DIR / "Amiri-Regular.ttf").is_file()
     assert (burn.BUNDLED_FONTS_DIR / "OFL.txt").is_file()
+    for f in ("Cairo-VariableFont.ttf", "Cairo-OFL.txt", "Tajawal-Regular.ttf", "Tajawal-OFL.txt"):
+        assert (burn.BUNDLED_FONTS_DIR / f).is_file(), f
     assert burn.DEFAULT_STYLE["font"] == burn.BUNDLED_FONT       # default uses the bundled family
     assert "fontsdir=" in burn.ass_filter_expr("/tmp/sub.ass")   # libass pointed at the bundle
 
@@ -426,3 +428,17 @@ def test_fonts_installed_matches_file_stems():
     stems = {"cairo-regular", "geezapro", "notosansanatolian", "trado", "arial"}
     assert burn.fonts_installed(burn.ARABIC_FONTS, stems) == ["Cairo", "Geeza Pro", "Traditional Arabic"]
     assert burn.fonts_installed(burn.LATIN_FONTS, stems) == ["Arial"]   # "Sana" ≠ NotoSans…
+
+
+@pytest.mark.parametrize("family", burn.BUNDLED_FONTS)
+def test_bundled_fonts_are_picked_by_libass(tmp_path, family):
+    if not burn.has_libass():
+        pytest.skip("ffmpeg with libass needed")
+    srt, ass = tmp_path / "a.srt", tmp_path / "a.ass"
+    srt.write_text("1\n00:00:00,000 --> 00:00:05,000\nمرحبا\n", encoding="utf-8")
+    burn.srt_to_ass(srt, ass, {"font": family})
+    r = subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "debug", "-f", "lavfi", "-i",
+                        "color=black:s=320x180:d=1", "-vf", burn.ass_filter_expr(ass),
+                        "-frames:v", "1", "-f", "null", "-"], capture_output=True, text=True)
+    picked = [ln for ln in r.stderr.splitlines() if "fontselect:" in ln]
+    assert picked and f"-> {family}-" in picked[0], picked   # not a fallback font
