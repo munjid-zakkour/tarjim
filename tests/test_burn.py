@@ -407,6 +407,11 @@ def test_hw_bitrate_follows_resolution_and_fps(monkeypatch):
     assert 11000 < probe("1920,1080,60/1\n") < 13000
     assert probe("320,180,25/1\n") == 1500                # floor
     assert probe("") == 8000 and probe("1920,1080,0/0\n") == 8000   # unreadable -> 8M
+    # never far above what the source itself carries
+    assert probe("1280,720,30/1,387231\n441000\n") == 1161          # 3x the 0.39M stream
+    assert probe("1280,720,30/1,N/A\n520000\n") == 1560             # webm: the file's rate
+    assert probe("1920,1080,30/1,20000000\n") == 8000                # rich source: no change
+    assert probe("320,180,25/1,50000\n") == 500                      # floor
     monkeypatch.setattr(burn, "hw_bitrate_k", lambda v: 23000)
     assert burn._encoder_args(18, "videotoolbox", None, "v.mp4")[-1] == "23000k"
 

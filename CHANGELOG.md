@@ -21,6 +21,7 @@ All notable changes to this project are documented here. The format follows
 - **Web:** job cards show the video's title and thumbnail. yt-dlp reports the title during the download, and a copy of the thumbnail is kept in the app's data folder (`thumbs/`, never the output folder). That copy is served by the page itself, so the CSP stays `img-src 'self'`, and it is deleted with the card.
 
 ### Fixed
+- **Burn:** a hardware-encoded burn no longer uses far more bits than the source. The bitrate is capped at 3× the source's (SSIM ≈ 0.994). A 0.4 Mbps 720p video burned to 460 MB before and about 136 MB now.
 - Offline translation no longer aborts the process when argostranslate's spaCy auto-download calls `sys.exit()` (PEP 668 environments).
 
 ## [2.0.0] — 2026-12-03 (stable "Tarjim")
