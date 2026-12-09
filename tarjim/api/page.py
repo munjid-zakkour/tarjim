@@ -144,6 +144,7 @@ details.fine[open]>summary::before{content:"－ "}
 .jm .m{direction:ltr;unicode-bidi:isolate;font-variant-numeric:tabular-nums}
 .file{direction:ltr;unicode-bidi:isolate;background:var(--soft);border-radius:7px;padding:1px 8px;font-size:12px;color:var(--text);
  max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.note{margin-top:10px;background:var(--soft);border-radius:10px;padding:8px 12px;font-size:13px;color:var(--muted)}
 .err{margin-top:10px;background:color-mix(in srgb,var(--danger) 10%,transparent);border-radius:10px;padding:8px 12px;font-size:13px;color:var(--danger)}
 .empty{color:var(--muted);text-align:center;padding:30px;border:1px dashed var(--line);border-radius:16px}
 .editor{position:fixed;inset:0;background:#1e1b1688;display:flex;align-items:flex-end;justify-content:center;z-index:50}
@@ -352,7 +353,7 @@ def render_index(token: str, ensure_arabic: bool = False, theme: str | None = No
             <option value="remove">{T('web.o.sb.remove')}</option>
           </select></label>
         <label class="opt"><input id="thumb" type="checkbox"> {T('web.o.thumb')}</label>
-        <label class="opt"><input id="archive" type="checkbox"> {T('web.o.archive')}</label>
+        <label class="opt"><input id="redownload" type="checkbox"> {T('web.o.redownload')}</label>
       </div></div>
       <details class="grp more"><summary><h3>{T('web.g.adv')}</h3></summary><div class="opts">
         <label class="opt">{T('web.o.maxsize')} <input id="maxsize" type="number" min="1" placeholder="64"></label>
@@ -445,10 +446,11 @@ function render(jobs){
         <div class="ttl"><b dir="auto">${esc(title)}</b>${title!==j.url?`<span class="u">${esc(j.url)}</span>`:''}</div>
         <div class="ring ${ring[0]}" style="--p:${pct}">${ring[1]}</div></div>
       ${steps}
-      ${j.error?`<div class="err">${esc(j.error)}</div>`:''}
+      ${j.error==='already-downloaded'?`<div class="note">${TH('web.skipped')}</div>`
+        : j.error?`<div class="err">${esc(j.error)}</div>`:''}
       <div class="jm">${files}<span>${info}</span><span class="sp"></span>
         ${j.burning?`<button class="btn" data-burnx="${esc(j.id)}">${TH('web.stopburn')}</button>`
-          : done?`<button class="btn dark" data-ed="${esc(j.id)}">✎ ${TH('web.edsubs')}</button>`:''}
+          : done && (j.files||[]).length?`<button class="btn dark" data-ed="${esc(j.id)}">✎ ${TH('web.edsubs')}</button>`:''}
         ${waiting?`<button class="btn" data-up="${esc(j.id)}" title="${TH('web.earlier')}">▲</button><button class="btn" data-down="${esc(j.id)}" title="${TH('web.later')}">▼</button>`:''}
         ${paused?`<button class="btn dark" data-resume="${esc(j.id)}">▶ ${TH('action.resume')}</button>`:''}
         ${(active||waiting)?`<button class="btn" data-pause="${esc(j.id)}">⏸ ${TH('action.pause')}</button>`:''}
@@ -500,7 +502,7 @@ function collectOpts(url){
   if(pre && pre.value) o.preset = pre.value;
   if($('clean').checked) o.clean_subs = true;
   if($('hw').checked) o.hw = true;
-  if($('archive').checked) o.archive = true;
+  if($('redownload').checked) o.redownload = true;
   if(v('dual')) o.dual = v('dual');
   if(v('crf')) o.crf = parseInt(v('crf'), 10);
   if(v('maxsize')) o.max_size = parseFloat(v('maxsize'));

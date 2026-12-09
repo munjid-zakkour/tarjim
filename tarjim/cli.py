@@ -103,7 +103,7 @@ def _build_opts(p: dict, store: Store) -> dict:
         opts["ensure_arabic"] = p["ensure_arabic"]
     archive = p.get("archive")
     if archive is None:
-        archive = (store.get_setting("archive") or "") == "on"
+        archive = (store.get_setting("archive") or _DEFAULTS["archive"]) == "on"
     if archive:
         opts["archive"] = str(archive_path())
     preset = p.get("preset") or store.get_setting("default_preset")
@@ -336,11 +336,11 @@ _ONOFF = ("on", "off")
 _SETTINGS = {  # key -> allowed values (None = free text); unset means the default shown
     "ensure_arabic": _ONOFF,   # default off
     "notify": _ONOFF,          # default on: desktop notification when a CLI run finishes
-    "archive": _ONOFF,         # default off: skip items already downloaded (--archive)
+    "archive": _ONOFF,         # default on: skip items already downloaded (--no-archive)
     "default_preset": None,    # a preset applied to every download (explicit flags win)
     "ytdlp_autoupdate": _ONOFF,  # desktop app: update its own yt-dlp once a day
 }
-_DEFAULTS = {"ensure_arabic": "off", "notify": "on", "archive": "off", "default_preset": "",
+_DEFAULTS = {"ensure_arabic": "off", "notify": "on", "archive": "on", "default_preset": "",
              "ytdlp_autoupdate": "on"}
 
 

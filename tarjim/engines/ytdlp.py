@@ -24,6 +24,7 @@ _PROG = re.compile(r"\[download\]\s+([\d.]+)%(?:.*?at\s+([\d.]+\S+/s))?(?:.*?ETA
 _DEST = re.compile(r"^\[\w+\][^\n]*?Destination:\s+(.+)$")
 _MERGE = re.compile(r'^\[Merger\] Merging formats into\s+"(.+)"$')
 _ALREADY = re.compile(r"^\[download\]\s+(.+) has already been downloaded$")
+_ARCHIVED = re.compile(r"^\[download\] .+ has already been recorded in the archive$")
 _TITLE = re.compile(r"^TARJIM-TITLE (.+)$")   # our own --print line, before each download
 
 
@@ -190,6 +191,7 @@ class YtDlpEngine:
 
         files: list[str] = []
         sub_warn: list[str] = []
+        archived: list[bool] = []
 
         def _line(line: str) -> None:
             m = _PROG.search(line)
@@ -200,6 +202,8 @@ class YtDlpEngine:
             if t and on_progress:
                 on_progress(ProgressEvent(stage="downloading", title=t.group(1).strip()[:300]))
                 return
+            if _ARCHIVED.match(line):
+                archived.append(True)
             if "Unable to download video subtitles" in line:
                 sub_warn.append("Unable to" + line.split("Unable to", 1)[1])
             for rx in (_DEST, _MERGE, _ALREADY):
@@ -218,6 +222,6 @@ class YtDlpEngine:
                                    if Path(f).is_file() and is_within_root(f, [out_dir])))
         if code == 0:
             return EngineResult(ok=True, files=files, error="; ".join(sub_warn)[:500],
-                                cmd_redacted=cmd_redacted)
+                                cmd_redacted=cmd_redacted, skipped=bool(archived) and not files)
         return EngineResult(ok=False, files=files, error="\n".join(tail[-5:]) or f"exit {code}",
                             cmd_redacted=cmd_redacted)
