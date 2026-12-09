@@ -36,7 +36,7 @@
   "web.quit.confirm": "停止 Tarjim？进行中的下载将在下次启动时继续。",
   "web.quit.done": "Tarjim 已停止，可以关闭此标签页。",
   "web.hero": "今天下载什么？",
-  "web.hero.sub": "粘贴链接，获取带精良阿拉伯语字幕的视频",
+  "web.hero.sub": "粘贴链接，获取带字幕的视频",
   "web.kind": "任务类型",
   "web.kind.single": "视频",
   "web.kind.playlist": "播放列表",
