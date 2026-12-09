@@ -61,8 +61,6 @@ nav .sp,.sec .sp{margin-inline-start:auto}
 .rc span{display:block;font-size:12px;color:var(--muted)}
 .rc .ic{display:block;width:24px;height:24px;margin-bottom:6px;fill:none;stroke:var(--accent);stroke-width:1.6;
  stroke-linecap:round;stroke-linejoin:round}
-.rc .glow{stroke:var(--gold);filter:drop-shadow(0 0 3px color-mix(in srgb,var(--gold) 75%,transparent))}
-.rc .glow .ray{opacity:.85}
 input:checked+.rc{border-color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent);background:var(--warm)}
 input:checked+.rc::after{content:"✓";position:absolute;top:10px;inset-inline-end:12px;color:var(--accent);font-weight:700}
 input:focus-visible+.rc{outline:2px solid var(--accent);outline-offset:2px}
@@ -289,9 +287,9 @@ def render_index(token: str, ensure_arabic: bool = False, theme: str | None = No
     <label><input type="radio" name="preset" value="share"><span class="rc"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="18" cy="5" r="2.5"/><circle cx="6" cy="12" r="2.5"/><circle cx="18" cy="19" r="2.5"/><path d="M8.2 10.8l7.6-4.4M8.2 13.2l7.6 4.4"/></svg><b>{T('web.p.share')}</b><span>1080p</span></span></label>
     <label><input type="radio" name="preset" value="archive"><span class="rc"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="5" rx="1"/><path d="M5 9v10a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V9M10 13h4"/></svg><b>{T('web.p.archive')}</b><span>{T('web.p.archive.sub')}</span></span></label>
     <label><input type="radio" name="preset" value="social"><span class="rc"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M7 15h6M15 15h2"/></svg><b>{T('web.p.social')}</b><span>{T('web.p.social.sub')}</span></span></label>
-    <label><input type="radio" name="preset" value="whatsapp"><span class="rc"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="2.5" width="10" height="19" rx="2"/><path d="M11 18.5h2"/></svg><b>{T('web.p.whatsapp')}</b><span>≤64MB</span></span></label>
+    <label><input type="radio" name="preset" value="whatsapp"><span class="rc"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="2.5" width="10" height="19" rx="2"/><path d="M11 18.5h2"/></svg><b>{T('web.p.whatsapp')}</b><span><bdi dir="ltr">≤64MB</bdi></span></span></label>
     <label><input type="radio" name="preset" value="study"><span class="rc"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5.5c3-1.3 6-1.3 9 .5 3-1.8 6-1.8 9-.5V19c-3-1.3-6-1.3-9 .5-3-1.8-6-1.8-9-.5z"/><path d="M12 6v13.5"/></svg><b>{T('web.p.study')}</b><span>{T('web.p.study.sub')}</span></span></label>
-    <label><input type="radio" name="preset" value="coursera"><span class="rc"><svg class="ic glow" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 6a5 5 0 0 0-3 9c.6.5 1 1.2 1 2h4c0-.8.4-1.5 1-2a5 5 0 0 0-3-9zM10 20h4"/><path class="ray" d="M12 1.8v1.6M4.4 4.7l1.1 1.1M19.6 4.7l-1.1 1.1M2.3 11H3.9M20.1 11h1.6"/></svg><b>{T('web.p.courses')}</b><span>{T('web.p.courses.sub')} <bdi dir="ltr">ar+en</bdi></span></span></label>
+    <label><input type="radio" name="preset" value="coursera"><span class="rc"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 16.5c0-1.7-.8-2.6-1.8-3.7A6 6 0 1 1 16.8 12.8c-1 1.1-1.8 2-1.8 3.7z"/><path d="M9.5 19.5h5M10.5 22h3"/></svg><b>{T('web.p.courses')}</b><span>{T('web.p.courses.sub')} <bdi dir="ltr">ar+en</bdi></span></span></label>
   </div>
 
   <p class="sentence" id="summary" aria-live="polite"></p>
