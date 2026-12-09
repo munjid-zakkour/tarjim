@@ -36,7 +36,7 @@
   "web.quit.confirm": "¿Detener Tarjim? Las descargas en curso se reanudarán la próxima vez.",
   "web.quit.done": "Tarjim se detuvo; ya puedes cerrar esta pestaña.",
   "web.hero": "¿Qué descargamos hoy?",
-  "web.hero.sub": "Pega un enlace y obtén el vídeo con subtítulos en árabe bien hechos",
+  "web.hero.sub": "Pega un enlace y obtén el vídeo con subtítulos",
   "web.kind": "Tipo de tarea",
   "web.kind.single": "Vídeo",
   "web.kind.playlist": "Lista de reproducción",

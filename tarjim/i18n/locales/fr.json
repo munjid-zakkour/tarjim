@@ -36,7 +36,7 @@
   "web.quit.confirm": "Arrêter Tarjim ? Les téléchargements en cours reprendront la prochaine fois.",
   "web.quit.done": "Tarjim est arrêté — vous pouvez fermer cet onglet.",
   "web.hero": "Que télécharge-t-on aujourd'hui ?",
-  "web.hero.sub": "Collez un lien, recevez la vidéo avec des sous-titres arabes soignés",
+  "web.hero.sub": "Collez un lien et recevez la vidéo avec des sous-titres",
   "web.kind": "Type de tâche",
   "web.kind.single": "Vidéo",
   "web.kind.playlist": "Playlist",
