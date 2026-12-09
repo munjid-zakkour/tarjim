@@ -9,6 +9,7 @@ All notable changes to this project are documented here. The format follows
 
 ### Changed
 - **Downloads:** videos downloaded before are now skipped by default, in the web UI and the CLI, through the shared download archive. The web option is now *Download again* (CLI: `--no-archive`; `tarjim config archive off` restores the old default for both). A skipped job completes with a short note instead of an empty card.
+- **Burning:** a burned download now leaves one video: the burned copy takes the download's name (as .mp4) and the original is deleted once the burn has succeeded. Every subtitle file stays beside it, since the burned copy has no subtitle tracks. The editor no longer offers *Save & burn* for such a job, because it would burn the subtitles in a second time.
 - **Web:** preset cards have icons; *Coursera* now reads *Courses (دورات)* (the preset value `coursera` is unchanged). The fine-tune options are regrouped (Subtitles / Burn-in / Output / Advanced) and duplicates merged: no separate Whisper checkbox (Auto Arabic already transcribes), *Audio only* sits in the Quality menu, burning is chosen only in the burn menu, and one preview box.
 
 ### Added

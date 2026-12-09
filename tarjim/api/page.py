@@ -450,7 +450,7 @@ function render(jobs){
         : j.error?`<div class="err">${esc(j.error)}</div>`:''}
       <div class="jm">${files}<span>${info}</span><span class="sp"></span>
         ${j.burning?`<button class="btn" data-burnx="${esc(j.id)}">${TH('web.stopburn')}</button>`
-          : done && (j.files||[]).length?`<button class="btn dark" data-ed="${esc(j.id)}">✎ ${TH('web.edsubs')}</button>`:''}
+          : done && (j.files||[]).length?`<button class="btn dark" data-ed="${esc(j.id)}" data-reburn="${j.reburn===false?'':'1'}">✎ ${TH('web.edsubs')}</button>`:''}
         ${waiting?`<button class="btn" data-up="${esc(j.id)}" title="${TH('web.earlier')}">▲</button><button class="btn" data-down="${esc(j.id)}" title="${TH('web.later')}">▼</button>`:''}
         ${paused?`<button class="btn dark" data-resume="${esc(j.id)}">▶ ${TH('action.resume')}</button>`:''}
         ${(active||waiting)?`<button class="btn" data-pause="${esc(j.id)}">⏸ ${TH('action.pause')}</button>`:''}
@@ -461,7 +461,7 @@ function render(jobs){
   }).join('');
   box.querySelectorAll('[data-id]').forEach(b=> b.onclick=()=> jpost('/api/jobs/'+b.dataset.id+'/cancel'));
   box.querySelectorAll('[data-burnx]').forEach(b=> b.onclick=()=> jpost('/api/jobs/'+b.dataset.burnx+'/burn/cancel').then(tick));
-  box.querySelectorAll('[data-ed]').forEach(b=> b.onclick=()=> openEditor(b.dataset.ed));
+  box.querySelectorAll('[data-ed]').forEach(b=> b.onclick=()=> openEditor(b.dataset.ed, !!b.dataset.reburn));
   box.querySelectorAll('[data-retry]').forEach(b=> b.onclick=()=> jpost('/api/jobs/'+b.dataset.retry+'/retry').then(tick));
   box.querySelectorAll('[data-rm]').forEach(b=> b.onclick=()=> jpost('/api/jobs/'+b.dataset.rm+'/remove').then(tick));
   box.querySelectorAll('[data-pause]').forEach(b=> b.onclick=()=> jpost('/api/jobs/'+b.dataset.pause+'/pause').then(tick));
@@ -747,11 +747,12 @@ function fmtMs(ms){ ms=Math.max(0,ms|0); const s=Math.floor(ms/1000), m=Math.flo
   return (m<10?'0':'')+m+':'+((s%60)<10?'0':'')+(s%60)+'.'+('00'+(ms%1000)).slice(-3); }
 function langOf(name){ const m=(name||'').match(/\.([a-z]{2,3})\.srt$/i); return m?m[1].toLowerCase():'ar'; }
 
-async function openEditor(id){
+async function openEditor(id, canBurn){
   const d = await jget('/api/jobs/'+id+'/subs');
   const subs = d.subs||[];
   if(!subs.length){ alert(T('web.ed.none')); return; }
   edJob = id;
+  $('edburn').hidden = !canBurn;   // a video that already has them burned in can't take them again
   $('edsel').innerHTML = subs.map(s=>`<option value="${esc(s.name)}">${esc(s.name)}</option>`).join('');
   await loadSub(subs[0].name);
   $('editor').hidden = false;

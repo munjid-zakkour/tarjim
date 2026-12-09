@@ -53,12 +53,21 @@ def _run(tmp_path, monkeypatch, opts):
 
 def test_soft_only_some_tracks_and_drop_other_files(tmp_path, monkeypatch):
     job, seen = _run(tmp_path, monkeypatch, {"embed_subs": True, "soft_langs": ["ar", "en"],
-                                             "file_langs": ["en"], "burn": True, "burn_lang": "fr"})
+                                             "file_langs": ["en"]})
     assert seen["engine_opts"]["_self_mux"] is True
-    assert seen["soft"] == ["ar", "en"] and seen["burn"] == "v [id].fr.srt"
+    assert seen["soft"] == ["ar", "en"]
     left = sorted(p.name for p in tmp_path.glob("*.srt"))
     assert left == ["v [id] other.ar.srt", "v [id].en.srt"]          # only the kept file (+ unrelated)
     assert not any(f.endswith(".ar.srt") and "other" not in f for f in job.files)
+
+
+def test_burning_keeps_every_srt_beside_the_one_video(tmp_path, monkeypatch):
+    job, seen = _run(tmp_path, monkeypatch, {"embed_subs": True, "soft_langs": ["ar", "en"],
+                                             "file_langs": ["en"], "burn": True, "burn_lang": "fr"})
+    assert seen["burn"] == "v [id].fr.srt"
+    # the burned copy (no subtitle tracks) replaced the download: no .srt is dropped
+    assert sorted(p.name for p in tmp_path.glob("*.mp4")) == ["v [id].mp4"]
+    assert len(list(tmp_path.glob("v [[]id].*.srt"))) == 3 and job.opts["burned_only"]
 
 
 def test_default_keeps_every_file(tmp_path, monkeypatch):
