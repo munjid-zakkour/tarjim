@@ -164,6 +164,8 @@ class Orchestrator:
                     or opts.get("dual")) and not stopped():
                 try:
                     burned, added, failed = steps.subtitles(res.files, opts)
+                    if burned and not stopped():
+                        burned = self._keep_burned_only(job, res.files, burned)
                     job.files = job.files + added + ([burned] if burned else [])
                     if failed:
                         job.error = failed
@@ -177,7 +179,9 @@ class Orchestrator:
             if res.error and res.error not in job.error:   # e.g. a subtitle fetch that failed
                 job.error = "; ".join(filter(None, [job.error, res.error]))
             western_sidecars(job.files)   # incl. generated tracks
-            if opts.get("file_langs") is not None and subs_ok and not stopped():
+            # the burned copy has no subtitle tracks: keep every .srt beside it
+            if (opts.get("file_langs") is not None and subs_ok and not stopped()
+                    and not job.opts.get("burned_only")):
                 job.files = drop_sidecars(job.files, opts["file_langs"])
             self.store.save(job)
             # canceled during post-processing: the download stays, the step is dropped
@@ -195,6 +199,22 @@ class Orchestrator:
             job.transition(JobState.FAILED)
             self.store.save(job)
         return job
+
+    @staticmethod
+    def _keep_burned_only(job: Job, files: list[str], burned: str) -> str:
+        """One video per download: the burned copy takes the downloaded video's name (as
+        .mp4) and the original is deleted; its .srt files stay. The job is marked so the
+        editor won't re-burn (that would burn the subtitles in a second time)."""
+        original = find_video(files)
+        if not original:
+            return burned
+        target = original.with_suffix(".mp4")
+        os.replace(burned, target)
+        if original != target:
+            original.unlink(missing_ok=True)
+        job.files = [f for f in job.files if f != str(original)]
+        job.opts["burned_only"] = True
+        return str(target)
 
     def reburn(self, files: list[str], opts: dict, on_progress=None, cancel=None) -> str | None:
         """Burn subtitles into the downloaded video (Arabic shaping). Returns the

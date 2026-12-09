@@ -182,7 +182,7 @@ def test_orchestrator_burn_selects_and_appends(tmp_path, monkeypatch):
 
         job = orch.run(orch.add("https://x.com/v"), {"burn": True})
         assert calls["primary"].endswith(".ar.srt")        # Arabic preferred by default
-        assert any(f.endswith(".burned.mp4") for f in job.files)
+        assert job.opts["burned_only"] and not any(f.endswith(".burned.mp4") for f in job.files)
 
         orch.run(orch.add("https://x.com/v"), {"burn": True, "burn_lang": "en"})
         assert calls["primary"].endswith(".en.srt")         # explicit language wins
@@ -300,7 +300,7 @@ def test_burn_whisper_fallback_when_no_subs(tmp_path, monkeypatch):
     orch = _orch_with_video(tmp_path, monkeypatch, [str(video)])
     job = orch.run(orch.add("https://x.com/v"), {"burn": True, "whisper": True})
     assert burned["src"].endswith(".ar.srt")
-    assert any(f.endswith(".burned.mp4") for f in job.files)
+    assert job.opts["burned_only"] and not any(f.endswith(".burned.mp4") for f in job.files)
 
 
 def test_load_sub_file_local_and_lang(tmp_path):

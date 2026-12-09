@@ -449,6 +449,7 @@ def create_app(out_dir: str = ".", token: str | None = None,
             is_paused = job.id in paused
         return {"burning": job.id in burning, "burn_info": burn_info.get(job.id, ""),
                 "thumb": _thumb_of(job.id) is not None,
+                "reburn": not job.opts.get("burned_only"),
                 "paused": is_paused,
                 "waiting": waiting, "pos": pos}
 
@@ -799,6 +800,8 @@ def create_app(out_dir: str = ".", token: str | None = None,
             job = st.get(job_id)
         if not job or not find_video(job.files):
             raise HTTPException(404, "no downloaded video to burn")
+        if job.opts.get("burned_only"):   # its video already has the subtitles burned in
+            raise HTTPException(409, "the original video was replaced by the burned copy")
         data = await request.json() or {}
         # the job's own size cap / quality / encoder still apply to a re-burn
         opts = _burn_opts(data, {k: job.opts[k] for k in ("max_size", "crf", "hwaccel")
