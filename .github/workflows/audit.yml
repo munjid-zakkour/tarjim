@@ -1,0 +1,26 @@
+name: Dependency audit
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  schedule:
+    - cron: "17 5 * * 1"   # new advisories appear without a commit
+
+permissions:
+  contents: read
+
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - run: python -m pip install uv==0.14.0 pip-audit==2.10.1
+      # Every extra, at the newest versions a fresh install would get.
+      - run: uv pip compile -q --python-version 3.12 --all-extras pyproject.toml -o resolved.txt
+      # PYSEC-2026-3075 (stanza model loading): argostranslate pins stanza 1.10.1, and Tarjim never
+      # loads a stanza model (MiniSBD splits sentences). Drop this once argostranslate moves on.
+      - run: pip-audit -r resolved.txt --no-deps --disable-pip --progress-spinner off --ignore-vuln PYSEC-2026-3075
