@@ -938,7 +938,8 @@ def history(
     """Finished downloads (newest first), or totals with --stats."""
     jobs = _store().list(states=["completed"])
     if stats:
-        burned = sum(1 for j in jobs if any(f.endswith(".burned.mp4") for f in j.files))
+        burned = sum(1 for j in jobs if j.opts.get("burned_only")   # the burned copy has the video's name
+                     or any(f.endswith(".burned.mp4") for f in j.files))
         res = {"downloads": len(jobs), "total_mb": round(sum(_job_mb(j) for j in jobs), 1),
                "total_min": round(sum(max(j.updated_at - j.created_at, 0) for j in jobs) / 60, 1),
                "burned": burned, "failed": len(_store().list(states=["failed"]))}

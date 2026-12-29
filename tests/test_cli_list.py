@@ -51,3 +51,14 @@ def test_list_unknown_state_errors(tmp_path, monkeypatch):
     monkeypatch.setattr(cli, "_store", lambda: Store(db))
     r = runner.invoke(cli.app, ["list", "--state", "bogus"])
     assert r.exit_code == 2
+
+
+def test_history_counts_burned_videos_under_either_name(tmp_path, monkeypatch):
+    db = str(tmp_path / "t.db")
+    with Store(db) as st:
+        for files, opts in ((["/x/a.mp4"], {"burned_only": True}),      # only the burned copy kept
+                            (["/x/b.mp4", "/x/b.burned.mp4"], {}), (["/x/c.mp4"], {})):
+            st.save(Job(url="https://e.com/v", state=JobState.COMPLETED, files=files, opts=opts))
+    monkeypatch.setattr(cli, "_store", lambda: Store(db))
+    res = json.loads(runner.invoke(cli.app, ["history", "--stats", "--json"]).stdout)
+    assert (res["downloads"], res["burned"]) == (3, 2)
