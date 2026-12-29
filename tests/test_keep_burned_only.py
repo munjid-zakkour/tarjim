@@ -25,6 +25,33 @@ def test_burned_copy_replaces_the_download(tmp_path):
     assert srt.exists() and job.files == [str(srt)] and job.opts["burned_only"]
 
 
+def test_study_keeps_the_original_with_its_track(tmp_path, monkeypatch):
+    from tarjim.core import burn
+    from tarjim.core.presets import BUILTIN
+    from tarjim.engines.base import EngineResult
+    from tarjim.store import Store
+    video = tmp_path / "v.mp4"
+    video.write_bytes(b"orig")
+    (tmp_path / "v.ar.srt").write_text("1\n00:00:00,000 --> 00:00:01,000\nنص\n", encoding="utf-8")
+    muxed = []
+    monkeypatch.setattr(burn, "mux_subs", lambda v, tracks: muxed.append(tracks) or True)
+    monkeypatch.setattr(burn, "burn_subtitles", lambda v, s, o, **kw: bool(o.write_bytes(b"burned")))
+
+    class Eng:
+        name = "fake"
+
+        def download(self, *a, **k):
+            return EngineResult(ok=True, files=[str(video)])
+
+    for preset, videos in (("study", ["v.burned.mp4", "v.mp4"]), ("coursera", ["v.mp4"])):
+        with Store(":memory:") as st:
+            orch = Orchestrator(st, str(tmp_path), ytdlp=Eng(), http=Eng())
+            job = orch.run(orch.add("https://e.com/v"), dict(BUILTIN[preset]))
+        assert sorted(p.name for p in tmp_path.glob("*.mp4")) == videos and muxed.pop()
+        assert bool(job.opts.get("burned_only")) == (preset == "coursera")
+        (tmp_path / "v.burned.mp4").unlink(missing_ok=True)
+
+
 def test_a_webm_download_becomes_one_mp4(tmp_path):
     video, burned = tmp_path / "clip.webm", tmp_path / "clip.burned.mp4"
     video.write_bytes(b"orig"); burned.write_bytes(b"burned")

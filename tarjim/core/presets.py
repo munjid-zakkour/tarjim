@@ -12,7 +12,8 @@ BUILTIN: dict[str, dict] = {
     "share":    {"embed_subs": True, "crf": 18, "max_height": 1080},                      # general 1080p
     "social":   {"burn": True, "crf": 21, "max_height": 1080},                            # burned-in
     "whatsapp": {"burn": True, "crf": 26, "max_height": 720, "max_size": 64},             # small file
-    "study":    {"embed_subs": True, "burn": True, "crf": 20, "max_height": 1080},        # soft + burned
+    "study":    {"embed_subs": True, "burn": True, "crf": 20, "max_height": 1080,         # soft + burned:
+                 "keep_original": True},                                                  # two videos
     "coursera": {"embed_subs": True, "burn": True, "hwaccel": "auto", "dual": "ar+en"},  # lectures
 }
 
@@ -21,7 +22,7 @@ NOTES: dict[str, str] = {
     "share": "general sharing at 1080p",
     "social": "social platforms, burned-in subtitles",
     "whatsapp": "small file (≤64MB), burned-in",
-    "study": "two tracks: soft + burned",
+    "study": "two videos: one with a selectable track, one burned",
     "coursera": "lectures: ar+en tracks + burned copy, hardware encode (add --number)",
 }
 

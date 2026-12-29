@@ -24,6 +24,7 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 - **Audio only** no longer deletes a video of the same name in the folder. On sites with a single format, yt-dlp took the audio from that file and then removed it.
+- **Study preset** keeps both videos again: the original with its selectable track, and the burned copy (`.burned.mp4`). Every other burn still leaves one video.
 - **Skipping** now needs the same request (same options) to have finished before, with its file still there. Retrying a canceled or interrupted burn, or asking for the audio or another quality of a video downloaded before, was skipped with nothing done. A skipped job lists the files it already has. Videos in an older `archive.txt` are still skipped; that file is read but no longer written.
 - **Download again** (CLI: `--no-archive`) now really downloads again. yt-dlp kept the finished file, so a burned video got its subtitles burned in a second time. Burned files now carry a tag, so Tarjim never takes one for the original.
 - **Direct links:** a connection that drops early is now a failed download that Retry resumes. The short file used to be saved as a completed one.
