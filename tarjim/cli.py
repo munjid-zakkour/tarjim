@@ -895,7 +895,7 @@ def preview(
 
     from .core import burn as burn_mod
     from .core import subs as subs_mod
-    from .core.orchestrator import load_sub_file, parse_pairs
+    from .core.subtitle_steps import load_sub_file, parse_pairs
     from .core.ytdlp_info import ytdlp_fetch_subs, ytdlp_media_url
     opts = _extra_opts(ctx)
     png = Path(out).expanduser() / f"{name}.png"
