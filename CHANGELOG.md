@@ -23,6 +23,7 @@ All notable changes to this project are documented here. The format follows
 - **Web:** job cards show the video's title and thumbnail. yt-dlp reports the title during the download, and a copy of the thumbnail is kept in the app's data folder (`thumbs/`, never the output folder). That copy is served by the page itself, so the CSP stays `img-src 'self'`, and it is deleted with the card.
 
 ### Fixed
+- **Skipping** now needs the same request (same options) to have finished before, with its file still there. Retrying a canceled or interrupted burn, or asking for the audio or another quality of a video downloaded before, was skipped with nothing done. A skipped job lists the files it already has. Videos in an older `archive.txt` are still skipped; that file is read but no longer written.
 - **Download again** (CLI: `--no-archive`) now really downloads again. yt-dlp kept the finished file, so a burned video got its subtitles burned in a second time. Burned files now carry a tag, so Tarjim never takes one for the original.
 - **Direct links:** a connection that drops early is now a failed download that Retry resumes. The short file used to be saved as a completed one.
 - **Burn:** a hardware-encoded burn no longer uses far more bits than the source. The bitrate is capped at 3× the source's (SSIM ≈ 0.994). A 0.4 Mbps 720p video burned to 460 MB before and about 136 MB now.

@@ -3,6 +3,8 @@ machine and persisting every transition (so runs are resumable)."""
 from __future__ import annotations
 
 import glob
+import hashlib
+import json
 import os
 import shutil
 import tempfile
@@ -32,6 +34,19 @@ _DIRECT_EXT = {".mp4", ".mkv", ".webm", ".m4a", ".mp3", ".opus", ".flac", ".wav"
 
 def _is_torrent(url: str) -> bool:
     return url.startswith("magnet:") or url.split("?", 1)[0].lower().endswith(".torrent")
+
+
+# Options that change how a video is fetched or named, not what comes out of it.
+_SAME_RESULT = {"archive", "overwrite", "burned_only", "engine", "cookies", "proxy", "po_token",
+                "extractor_args", "limit_rate", "concurrent_fragments", "aria2c", "hwaccel",
+                "name", "name_prefix"}
+
+
+def options_key(opts: dict) -> str:
+    """Same key = the same request for a video, so a finished one can be skipped."""
+    kept = {k: v for k, v in opts.items() if k not in _SAME_RESULT and not k.startswith("_")
+            and (v or k == "auto_subs")}
+    return hashlib.sha256(json.dumps(kept, sort_keys=True, default=str).encode()).hexdigest()[:16]
 
 
 TRUTHY = {"on", "1", "true", "yes"}
@@ -127,10 +142,13 @@ class Orchestrator:
         cancel, _stage = steps.cancel, steps.stage
         stopped = lambda: cancel is not None and cancel.is_set()   # noqa: E731
         started = time.time()
-        res = self._fetch(job, engine, opts, _prog, cancel)
+        res, new_ids = self._fetch_new(job, engine, opts, _prog, cancel)
         job.engine_cmd_redacted = res.cmd_redacted
         if res.ok and res.skipped:      # downloaded before (archive): nothing to post-process
             job.error = SKIPPED
+            job.files = self._skipped_files(opts, res.skipped_id)
+            if any(is_burned(f) for f in job.files):
+                job.opts["burned_only"] = True
             job.transition(JobState.POSTPROCESSING)
             job.transition(JobState.COMPLETED)
             self.store.save(job)
@@ -185,6 +203,9 @@ class Orchestrator:
                     and not job.opts.get("burned_only")):
                 job.files = drop_sidecars(job.files, opts["file_langs"])
             self.store.save(job)
+            if subs_ok and not stopped() and job.files:   # finished: skip the same request next time
+                main = find_video(job.files) or next((f for f in job.files if not f.endswith(".srt")), "")
+                self.store.record_downloads(options_key(opts), new_ids, str(main))
             # canceled during post-processing: the download stays, the step is dropped
             job.transition(JobState.CANCELED if stopped() else JobState.COMPLETED)
             if stopped():
@@ -201,25 +222,61 @@ class Orchestrator:
             self.store.save(job)
         return job
 
+    def _fetch_new(self, job: Job, engine, opts: dict, _prog, cancel) -> tuple[EngineResult, list[str]]:
+        """Download unless this very request finished before and its file is still there.
+        yt-dlp records a video as soon as it is fetched (before any burn) and under its id
+        alone, so it gets a throw-away archive and ours is written when the job finishes.
+        Returns the result and the ids to record."""
+        if not (opts.get("archive") or opts.get("overwrite")):
+            return self._fetch(job, engine, opts, _prog, cancel), []
+        done, key, skip = self.store.downloads(), options_key(opts), set()
+        if opts.get("archive"):    # else "Download again": skip nothing, but record it
+            skip = {item for (k, item), path in done.items() if k == key and Path(path).is_file()}
+            try:   # the old archive.txt doesn't say with which options, or if the job finished
+                old = Path(opts["archive"]).read_text(encoding="utf-8").splitlines()
+            except OSError:
+                old = []
+            skip |= {ln.strip() for ln in old if ln.strip()} - {item for _k, item in done}
+        with tempfile.TemporaryDirectory(prefix="tarjim_arc_") as td:
+            arc = Path(td) / "archive.txt"
+            arc.write_text("".join(f"{i}\n" for i in sorted(skip)), encoding="utf-8")
+            res = self._fetch(job, engine, {**opts, "archive": str(arc)}, _prog, cancel,
+                              taken={path for (k, _item), path in done.items() if k != key})
+            got = arc.read_text(encoding="utf-8").splitlines()
+        return res, [i for i in dict.fromkeys(got) if i and i not in skip]
+
+    def _skipped_files(self, opts: dict, video_id: str) -> list[str]:
+        """What the finished download of a skipped video left: its file and .srt files."""
+        for (key, item), path in self.store.downloads().items():
+            if video_id and key == options_key(opts) and item.split(" ", 1)[-1] == video_id:
+                p = Path(path)
+                if p.is_file():
+                    return [path, *map(str, sorted(p.parent.glob(glob.escape(p.stem) + ".*.srt")))]
+        return []
+
     @staticmethod
-    def _fetch(job: Job, engine, opts: dict, _prog, cancel) -> EngineResult:
+    def _fetch(job: Job, engine, opts: dict, _prog, cancel, taken=frozenset()) -> EngineResult:
         """Download. yt-dlp reuses a finished file of the same name, which is wrong for
-        "Download again" and for a burned copy (it would be burned a second time)."""
+        "Download again", for a burned copy (it would be burned a second time) and for a
+        file made by a request with other options (``taken``: e.g. another quality)."""
+        arc = Path(opts["archive"]) if opts.get("archive") else None    # _fetch_new's throw-away one
+        before = arc.read_text(encoding="utf-8") if arc else ""
         res = engine.download(job.url, job.out_dir, opts, on_progress=_prog, cancel=cancel)
         if not (res.ok and res.reused):
             return res
         aside = []     # not deleted yet: the new download may fail or be canceled
         for p in map(Path, res.reused):
-            if (burned := is_burned(p)) or opts.get("overwrite"):
+            if (burned := is_burned(p)) or opts.get("overwrite") or str(p) in taken:
                 old = p.with_name(f".{p.name}.old")
                 os.replace(p, old)
                 aside.append((p, old, burned))
         if not aside:
             return res
         ok = False
-        try:   # no archive: the first call has just recorded the video there
-            res = engine.download(job.url, job.out_dir, {**opts, "archive": None},
-                                  on_progress=_prog, cancel=cancel)
+        try:
+            if arc:     # the first call has just recorded the video there
+                arc.write_text(before, encoding="utf-8")
+            res = engine.download(job.url, job.out_dir, opts, on_progress=_prog, cancel=cancel)
             ok = res.ok
         finally:
             for p, old, burned in aside:

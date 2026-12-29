@@ -68,7 +68,7 @@ def test_an_unburned_leftover_is_reused(tmp_path, monkeypatch):
 
 def test_a_burned_file_is_never_taken_for_the_original(tmp_path, monkeypatch):
     data, calls = _run(tmp_path, {"archive": "a.txt"}, burned=True, monkeypatch=monkeypatch)
-    assert data == b"new" and calls[1]["archive"] is None
+    assert data == b"new" and len(calls) == 2
     assert (tmp_path / "v.burned.mp4").read_bytes() == b"old"      # kept until a new burn replaces it
 
 

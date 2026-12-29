@@ -193,12 +193,24 @@ class Store:
     # ---- archive (skip already-downloaded) --------------------------------
     def archive_add(self, item_id: str, source: str = "") -> None:
         self.conn.execute(
-            "INSERT OR IGNORE INTO archive(id,source,added_at) VALUES(?,?,?)",
+            "INSERT OR REPLACE INTO archive(id,source,added_at) VALUES(?,?,?)",
             (item_id, source, time.time()))
         self.conn.commit()
 
     def archive_has(self, item_id: str) -> bool:
         return self.conn.execute("SELECT 1 FROM archive WHERE id=?", (item_id,)).fetchone() is not None
+
+    def downloads(self) -> dict[tuple[str, str], str]:
+        """Finished downloads: (options key, yt-dlp archive id) -> the file they left."""
+        rows = self.conn.execute("SELECT id, source FROM archive WHERE id LIKE 'dl:%'").fetchall()
+        return {tuple(r["id"].split(":", 2)[1:]): r["source"] for r in rows}
+
+    def record_downloads(self, key: str, item_ids: list[str], path: str) -> None:
+        """``path`` now holds this download: whatever used that name before is gone."""
+        self.conn.execute("DELETE FROM archive WHERE id LIKE 'dl:%' AND source=?", (path,))
+        self.conn.commit()
+        for item in item_ids:
+            self.archive_add(f"dl:{key}:{item}", source=path)
 
     # ---- subscriptions ----------------------------------------------------
     def save_subscription(self, sub: Subscription) -> Subscription:
