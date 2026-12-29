@@ -27,6 +27,7 @@ All notable changes to this project are documented here. The format follows
 - **Direct links:** a `.part` file that was already complete no longer fails every Retry with error 416.
 - `tarjim history --stats` counts burned videos again.
 - Removing a running download (API, or `tarjim rm`) no longer brings it back to the list as canceled.
+- **Web API:** a malformed JSON body gets a 400 answer, not a 500.
 - **Audio only** no longer deletes a video of the same name in the folder. On sites with a single format, yt-dlp took the audio from that file and then removed it.
 - **Study preset** keeps both videos again: the original with its selectable track, and the burned copy (`.burned.mp4`). Every other burn still leaves one video.
 - **Skipping** now needs the same request (same options) to have finished before, with its file still there. Retrying a canceled or interrupted burn, or asking for the audio or another quality of a video downloaded before, was skipped with nothing done. A skipped job lists the files it already has. Videos in an older `archive.txt` are still skipped; that file is read but no longer written.

@@ -92,3 +92,33 @@ def test_reburn_keeps_job_limits_and_never_revives_a_removed_job(tmp_path, monke
     assert called["opts"]["max_size"] == 25 and called["opts"]["crf"] == 22
     with Store(db) as st:
         assert st.get(jid) is None
+
+
+def test_malformed_json_is_a_400_and_keeps_the_subtitle(tmp_path):
+    c, jid, srt = _json_client(tmp_path)
+    h = {"X-Tarjim-Token": "t"}
+    before = srt.read_bytes()
+    subs = f"/api/jobs/{jid}/subs/{srt.name}"
+    for method, path in (("POST", "/api/jobs"), ("POST", "/api/stylecard"), ("PUT", subs),
+                         ("POST", f"/api/jobs/{jid}/burn")):
+        for body in (b"{bad", b"\xff\xfe", b"[]", b"null"):
+            assert c.request(method, path, headers=h, content=body).status_code == 400, (path, body)
+    for body in ({}, {"cues": [{"start": 1}]}, {"cues": [{"start": "x", "end": 2}]}, {"cues": 5}, {"cues": ["a"]}):
+        assert c.put(subs, headers=h, json=body).status_code == 400, body
+    assert srt.read_bytes() == before
+
+
+def _json_client(tmp_path):
+    from fastapi.testclient import TestClient
+
+    import tarjim.api.server as server
+    from tarjim.core.job import Job, JobState
+    from tarjim.store import Store
+    video, srt = tmp_path / "v.mp4", tmp_path / "v.ar.srt"
+    video.write_bytes(b"x")
+    srt.write_text("1\n00:00:00,000 --> 00:00:01,000\nمرحبا\n", encoding="utf-8")
+    with Store(tmp_path / "t.db") as st:
+        job = st.save(Job(url="https://e.com/v", state=JobState.COMPLETED, out_dir=str(tmp_path),
+                          files=[str(video), str(srt)]))
+    app = server.create_app(out_dir=str(tmp_path), token="t", db_path=tmp_path / "t.db")
+    return TestClient(app, base_url="http://127.0.0.1:8770"), job.id, srt
