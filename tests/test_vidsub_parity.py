@@ -96,7 +96,7 @@ def test_engine_self_mux_writes_srt_only_and_extras():
     assert "--write-subs" in argv and "--embed-subs" not in argv
     assert argv[argv.index("--download-archive") + 1] == "/a.txt"
     assert argv[argv.index("--audio-format") + 1] == "flac" and "--audio-quality" in argv
-    assert any(a.endswith("03 - %(title)s [%(id)s].%(ext)s") for a in argv)
+    assert any(a.endswith("03 - %(title)s [%(id)s].aud.%(ext)s") for a in argv)
 
 
 def test_needs_self_mux():

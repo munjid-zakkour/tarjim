@@ -10,6 +10,8 @@ fragments, rate limit, cookies, proxy.
 """
 from __future__ import annotations
 
+import glob
+import os
 import re
 import shutil
 from pathlib import Path
@@ -28,6 +30,23 @@ _ARCHIVED = re.compile(r"^\[download\] (?:(\S+): )?.*has already been recorded i
 _TITLE = re.compile(r"^TARJIM-TITLE (.+)$")   # our own --print line, before each download
 
 
+_AUD = ".aud"
+
+
+def _final_audio_names(files: list[str]) -> list[str]:
+    """'v.aud.mp3' -> 'v.mp3' (and its .srt files). yt-dlp extracts audio from any 'v.mp4'
+    already there and then deletes it: under another name it can't touch the user's video."""
+    out = []
+    for f in map(Path, files):
+        if f.stem.endswith(_AUD):
+            final = f.stem[:-len(_AUD)]
+            for side in f.parent.glob(glob.escape(f.stem) + ".*.srt"):
+                os.replace(side, side.with_name(final + side.name[len(f.stem):]))
+            f = f.replace(f.with_name(final + f.suffix))
+        out.append(str(f))
+    return out
+
+
 class YtDlpEngine:
     name = "yt-dlp"
 
@@ -42,6 +61,8 @@ class YtDlpEngine:
         stem = sanitize_filename(opts["name"]) if opts.get("name") else "%(title)s [%(id)s]"
         if opts.get("name_prefix"):  # --number: "01 - Title [id]"
             stem = sanitize_filename(str(opts["name_prefix"])) + " " + stem
+        if opts.get("audio_only"):   # its own name while it works, see _final_audio_names
+            stem += _AUD
         tmpl = str(Path(out_dir) / f"{stem}.%(ext)s")
         flags = [self.binary, "--newline", "--continue", "--ignore-config", "-o", tmpl]
         if opts.get("no_playlist", True):
@@ -224,6 +245,8 @@ class YtDlpEngine:
         files = list(dict.fromkeys(f for f in files
                                    if Path(f).is_file() and is_within_root(f, [out_dir])))
         if code == 0:
+            if opts.get("audio_only"):
+                files = _final_audio_names(files)
             return EngineResult(ok=True, files=files, error="; ".join(sub_warn)[:500],
                                 cmd_redacted=cmd_redacted, skipped=bool(archived) and not files,
                                 skipped_id=archived[0] if archived else "",
