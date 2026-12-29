@@ -22,25 +22,27 @@ URL = "https://e.com/v"
 
 
 class Eng:
-    """yt-dlp's behaviour: a finished file of the same name is reused unless forced."""
+    """yt-dlp's behaviour: a finished file of the same name is reused."""
     name = "fake"
 
-    def __init__(self, video):
-        self.video, self.calls = video, []
+    def __init__(self, video, fails=False):
+        self.video, self.fails, self.calls = video, fails, []
 
     def download(self, url, out_dir, opts, on_progress=None, cancel=None):
         self.calls.append(opts)
-        if self.video.exists() and not opts.get("_fresh"):
+        if self.video.exists():
             return EngineResult(ok=True, files=[str(self.video)], reused=[str(self.video)])
+        if self.fails:
+            return EngineResult(ok=False, error="network")
         self.video.write_bytes(b"new")
         return EngineResult(ok=True, files=[str(self.video)])
 
 
-def _run(tmp_path, opts, burned=False, monkeypatch=None):
+def _run(tmp_path, opts, burned=False, fails=False, monkeypatch=None):
     video = tmp_path / "v.mp4"
     video.write_bytes(b"old")
     monkeypatch.setattr("tarjim.core.orchestrator.is_burned", lambda f: burned)
-    eng = Eng(video)
+    eng = Eng(video, fails)
     with Store(":memory:") as st:
         orch = Orchestrator(st, str(tmp_path), ytdlp=eng, http=eng)
         orch.run(orch.add(URL), opts)
@@ -50,6 +52,12 @@ def _run(tmp_path, opts, burned=False, monkeypatch=None):
 def test_download_again_replaces_the_finished_file(tmp_path, monkeypatch):
     data, calls = _run(tmp_path, {"overwrite": True}, monkeypatch=monkeypatch)
     assert data == b"new" and len(calls) == 2
+
+
+@pytest.mark.parametrize("burned", [False, True])
+def test_a_failed_new_download_keeps_the_old_file(tmp_path, monkeypatch, burned):
+    data, _ = _run(tmp_path, {"overwrite": True}, burned=burned, fails=True, monkeypatch=monkeypatch)
+    assert data == b"old" and [p.name for p in tmp_path.iterdir()] == ["v.mp4"]
 
 
 def test_an_unburned_leftover_is_reused(tmp_path, monkeypatch):

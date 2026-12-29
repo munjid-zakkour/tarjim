@@ -208,13 +208,27 @@ class Orchestrator:
         res = engine.download(job.url, job.out_dir, opts, on_progress=_prog, cancel=cancel)
         if not (res.ok and res.reused):
             return res
-        burned = [f for f in res.reused if is_burned(f)]
-        for f in burned:     # out of the way, not deleted: the new download may fail
-            os.replace(f, Path(f).with_suffix(".burned.mp4"))
-        if burned or opts.get("overwrite"):
-            # no archive: the first call has just recorded the video there
-            res = engine.download(job.url, job.out_dir, {**opts, "_fresh": True, "archive": None},
+        aside = []     # not deleted yet: the new download may fail or be canceled
+        for p in map(Path, res.reused):
+            if (burned := is_burned(p)) or opts.get("overwrite"):
+                old = p.with_name(f".{p.name}.old")
+                os.replace(p, old)
+                aside.append((p, old, burned))
+        if not aside:
+            return res
+        ok = False
+        try:   # no archive: the first call has just recorded the video there
+            res = engine.download(job.url, job.out_dir, {**opts, "archive": None},
                                   on_progress=_prog, cancel=cancel)
+            ok = res.ok
+        finally:
+            for p, old, burned in aside:
+                if not ok:
+                    os.replace(old, p)
+                elif burned:
+                    os.replace(old, p.with_suffix(".burned.mp4"))   # a new burn replaces it
+                else:
+                    old.unlink()
         return res
 
     @staticmethod

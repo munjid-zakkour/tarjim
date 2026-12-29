@@ -44,8 +44,6 @@ class YtDlpEngine:
             stem = sanitize_filename(str(opts["name_prefix"])) + " " + stem
         tmpl = str(Path(out_dir) / f"{stem}.%(ext)s")
         flags = [self.binary, "--newline", "--continue", "--ignore-config", "-o", tmpl]
-        if opts.get("_fresh"):   # replace a finished file of the same name (else yt-dlp keeps it)
-            flags.append("--force-overwrites")
         if opts.get("no_playlist", True):
             flags.append("--no-playlist")
         if opts.get("format_sel"):
