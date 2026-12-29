@@ -51,7 +51,8 @@ class SubscriptionManager:
         return self.store.remove_subscription(sub_id)
 
     def check(self, sub: Subscription, download: bool = False) -> list[str]:
-        """Return the new entry URLs since last check; queue them if download."""
+        """Return the entry URLs not downloaded yet; download them if ``download``.
+        Only a finished download marks an entry as seen: looking is not taking."""
         new_urls: list[str] = []
         for eid, eurl in self.lister(sub.url):
             key = f"sub:{eid}"
@@ -60,9 +61,8 @@ class SubscriptionManager:
             new_urls.append(eurl)
             if download and self.orch is not None:
                 job = self.orch.run(self.orch.add(eurl), {})
-                if job.state != JobState.COMPLETED:
-                    continue          # not archived: the next check tries it again
-            self.store.archive_add(key, source=sub.url)
+                if job.state == JobState.COMPLETED:   # else the next check tries it again
+                    self.store.archive_add(key, source=sub.url)
         sub.last_check = time.time()
         self.store.save_subscription(sub)
         return new_urls

@@ -33,13 +33,22 @@ def test_manager_add_guards_url():
                 mgr.add(bad)
 
 
-def test_check_returns_new_and_dedups():
+def test_a_plain_check_leaves_the_items_for_download():
+    class FakeEng:
+        name = "fake"
+
+        def download(self, *a, **k):
+            return EngineResult(ok=True, files=["/x/f.mp4"])
+
     entries = [("a", "https://v/a"), ("b", "https://v/b")]
     with Store(":memory:") as st:
-        mgr = SubscriptionManager(st, lister=lambda url: list(entries))
+        mgr = SubscriptionManager(st, Orchestrator(st, ".", ytdlp=FakeEng(), http=FakeEng()),
+                                  lister=lambda url: list(entries))
         sub = mgr.add("https://ch/feed")
-        assert mgr.check(sub) == ["https://v/a", "https://v/b"]   # first time: both new
-        assert mgr.check(sub) == []                               # all seen now
+        both = ["https://v/a", "https://v/b"]
+        assert mgr.check(sub) == both and not st.list()           # only looks
+        assert mgr.check(sub, download=True) == both and len(st.list()) == 2
+        assert mgr.check(sub) == []                               # downloaded: not new any more
         entries.append(("c", "https://v/c"))
         assert mgr.check(sub) == ["https://v/c"]                  # only the new one
         assert st.get_subscription(sub.id).last_check > 0
