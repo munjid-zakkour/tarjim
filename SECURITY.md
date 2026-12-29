@@ -23,7 +23,7 @@ Please report privately via **GitHub Security Advisories** (the repository's *Se
 | **A01 Broken Access Control** (Web) | Per-session token (constant-time compare); Host/Origin must be loopback (DNS-rebinding defense); non-local bind requires a password. | `tarjim/api/server.py` |
 | **A05 Misconfiguration** | Strict CSP (no inline scripts), `X-Frame-Options`, `nosniff`, `Referrer-Policy`; non-root container + HEALTHCHECK. | `tarjim/api/server.py`, `Dockerfile` |
 | Path traversal / unsafe delete | Filename sanitizer (reserved names, trailing dots, bidi U+202E, NFC); realpath-inside-root for writes/deletes. | `tarjim/security/sanitize.py`, `paths.py` |
-| **A06 Vulnerable components** | Lockfile-pinned CI, `osv-scanner`, Actions pinned by SHA; engine binaries verified by SHA-256 before use. | CI, `engines/` |
+| **A06 Vulnerable components** | `pip-audit` on every pull request and weekly; Actions pinned by SHA; the yt-dlp and ffmpeg bundled in the installers are verified by SHA-256 at build time. Python dependencies have minimum versions, not a lockfile. | `.github/workflows/audit.yml`, `packaging/build.py` |
 
 The URL/filename sanitizers and the delete-scope logic are covered by property-based **fuzz tests** (`tests/test_security.py`). See the full [threat model](docs/security/THREAT_MODEL.md).
 
