@@ -183,7 +183,7 @@ class Orchestrator:
                     or opts.get("dual")) and not stopped():
                 try:
                     burned, added, failed = steps.subtitles(res.files, opts)
-                    if burned and not stopped():
+                    if burned and not stopped() and not opts.get("keep_original"):
                         burned = self._keep_burned_only(job, res.files, burned)
                     job.files = job.files + added + ([burned] if burned else [])
                     if failed:
