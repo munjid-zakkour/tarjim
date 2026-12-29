@@ -46,7 +46,7 @@ def test_web_formats_endpoint(tmp_path, monkeypatch):
                    base_url="http://127.0.0.1:8770")
     r = c.get("/api/formats?url=https://x.com/v", headers={"X-Tarjim-Token": "t"})
     assert r.json() == {"heights": [2160, 1080], "subtitles": [{"lang": "ar"}], "title": "t"}
-    assert 'id="probe"' in c.get("/").text
+    assert 'id="probe"' in c.get("/?token=t").text
 
 
 def test_cli_formats(monkeypatch):

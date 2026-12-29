@@ -120,7 +120,12 @@ def main() -> None:
     if bundle_dir() is not None:
         threading.Thread(target=update_ytdlp, daemon=True).start()
     if running():
-        webbrowser.open(f"http://127.0.0.1:{PORT}/")   # the page carries its own token
+        from .store import web_token_file
+        try:
+            query = "?token=" + web_token_file(PORT).read_text(encoding="ascii").strip()
+        except (OSError, ValueError):   # started by another account: its page says what to do
+            query = ""
+        webbrowser.open(f"http://127.0.0.1:{PORT}/{query}")
         return
     out = Path.home() / "Downloads" / "Tarjim"
     out.mkdir(parents=True, exist_ok=True)

@@ -37,6 +37,11 @@ def default_db_path() -> Path:
     return app_data_dir() / "tarjim.db"
 
 
+def web_token_file(port: int) -> Path:
+    """Where `tarjim web` leaves its page token for the desktop launcher (this user only)."""
+    return app_data_dir() / f"web-{port}.token"
+
+
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS jobs (
   id TEXT PRIMARY KEY,
