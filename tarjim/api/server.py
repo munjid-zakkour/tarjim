@@ -131,6 +131,8 @@ def _vidsub_opts(data: dict, opts: dict) -> None:
     # skip what was downloaded before unless the page asks to download it again
     if data.get("archive") or not data.get("redownload"):
         opts["archive"] = str(archive_path())
+    else:
+        opts["overwrite"] = True
 
 
 def _archive_default(st: Store, data: dict) -> None:

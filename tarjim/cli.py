@@ -106,6 +106,8 @@ def _build_opts(p: dict, store: Store) -> dict:
         archive = (store.get_setting("archive") or _DEFAULTS["archive"]) == "on"
     if archive:
         opts["archive"] = str(archive_path())
+    else:
+        opts["overwrite"] = True    # download it again, even over a finished file
     preset = p.get("preset") or store.get_setting("default_preset")
     if preset:
         from .core.presets import resolve as _resolve_preset

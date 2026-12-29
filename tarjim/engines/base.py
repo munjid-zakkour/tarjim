@@ -27,6 +27,7 @@ class EngineResult:
     error: str = ""
     cmd_redacted: str = ""
     skipped: bool = False      # already in the download archive: nothing was fetched
+    reused: list[str] = field(default_factory=list)   # files already on disk, not fetched now
 
 
 ProgressCb = Callable[[ProgressEvent], None]
