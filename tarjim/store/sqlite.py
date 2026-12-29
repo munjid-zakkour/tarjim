@@ -136,6 +136,15 @@ class Store:
         self.conn.commit()
         return job
 
+    def update(self, job: Job) -> None:
+        """Save a job that is already listed. One removed meanwhile stays removed."""
+        row = self._to_row(job)
+        cols = [c for c in _COLS if c != "id"]
+        self.conn.execute(
+            f"UPDATE jobs SET {','.join(f'{c}=?' for c in cols)} WHERE id=?",  # nosec B608 (constant column names, ? params)
+            [*(row[c] for c in cols), row["id"]])
+        self.conn.commit()
+
     def get(self, job_id: str) -> Job | None:
         r = self.conn.execute("SELECT * FROM jobs WHERE id=?", (job_id,)).fetchone()
         return self._from_row(r) if r else None

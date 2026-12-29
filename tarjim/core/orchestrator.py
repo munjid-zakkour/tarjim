@@ -103,14 +103,14 @@ class Orchestrator:
         job.engine = engine.name
         try:
             job.transition(JobState.PROBING)
-            self.store.save(job)
+            self.store.update(job)
             job.transition(JobState.READY)
-            self.store.save(job)
+            self.store.update(job)
             job.transition(JobState.DOWNLOADING)
-            self.store.save(job)
+            self.store.update(job)
         except Exception as e:  # noqa: BLE001 (illegal start state, e.g. terminal)
             job.error = str(e)
-            self.store.save(job)
+            self.store.update(job)
             return job
 
         def _prog(ev: ProgressEvent):
@@ -134,7 +134,7 @@ class Orchestrator:
             job.error = f"internal error: {e}"[:500]
             if job.state in (JobState.DOWNLOADING, JobState.POSTPROCESSING):
                 job.transition(JobState.FAILED)
-            self.store.save(job)
+            self.store.update(job)
             return job
 
     def _finish(self, job: Job, engine, opts: dict, _prog, steps: SubtitleSteps) -> Job:
@@ -151,13 +151,13 @@ class Orchestrator:
                 job.opts["burned_only"] = True
             job.transition(JobState.POSTPROCESSING)
             job.transition(JobState.COMPLETED)
-            self.store.save(job)
+            self.store.update(job)
             return job
         if res.ok:
             job.files = res.files
             job.transition(JobState.POSTPROCESSING)
             _stage()                     # drop the download's 100% / speed / ETA
-            self.store.save(job)
+            self.store.update(job)
             western_sidecars(res.files)
             if opts.get("clip"):
                 clip_sidecars(res.files, opts["clip"], since=started)
@@ -202,7 +202,7 @@ class Orchestrator:
             if (opts.get("file_langs") is not None and subs_ok and not stopped()
                     and not job.opts.get("burned_only")):
                 job.files = drop_sidecars(job.files, opts["file_langs"])
-            self.store.save(job)
+            self.store.update(job)
             if subs_ok and not stopped() and job.files:   # finished: skip the same request next time
                 main = find_video(job.files) or next((f for f in job.files if not f.endswith(".srt")), "")
                 self.store.record_downloads(options_key(opts), new_ids, str(main))
@@ -211,15 +211,15 @@ class Orchestrator:
             if stopped():
                 _stage()
                 job.error = ""     # warnings from the interrupted step are noise
-            self.store.save(job)
+            self.store.update(job)
         elif res.error == "canceled":
             if job.state not in (JobState.COMPLETED, JobState.CANCELED):
                 job.transition(JobState.CANCELED)
-            self.store.save(job)
+            self.store.update(job)
         else:
             job.error = res.error
             job.transition(JobState.FAILED)
-            self.store.save(job)
+            self.store.update(job)
         return job
 
     def _fetch_new(self, job: Job, engine, opts: dict, _prog, cancel) -> tuple[EngineResult, list[str]]:
@@ -324,10 +324,10 @@ class Orchestrator:
             if job.state in (JobState.PAUSED, JobState.DOWNLOADING, JobState.READY,
                              JobState.PROBING, JobState.POSTPROCESSING):
                 job.state = JobState.QUEUED  # safe re-entry; engines use --continue/.part
-                self.store.save(job)
+                self.store.update(job)
             elif job.state == JobState.FAILED:
                 job.transition(JobState.QUEUED)
-                self.store.save(job)
+                self.store.update(job)
             done.append(self.run(job, {**job.opts, **opts}, on_progress=on_progress))
         return done
 

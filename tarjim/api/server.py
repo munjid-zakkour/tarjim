@@ -471,14 +471,17 @@ def create_app(out_dir: str = ".", token: str | None = None,
                         # stage changes (and ffmpeg's ~2/s ticks) always; downloads throttled
                         if pev.stage == "postprocessing" or now - last[0] >= 0.5:
                             last[0] = now
-                            st2.save(job)
+                            st2.update(job)
 
                     Orchestrator(st2, out_dir, thumbs_dir=str(thumbs_dir)).run(
                         job, opts, on_progress=_persist, cancel=ev)
                     if job.id in holds and job.state == JobState.CANCELED:
                         paused_stop = True        # a pause stopped it (not a real cancel)
                         job.state = JobState.QUEUED   # hold as QUEUED so resume can re-run it
-                        st2.save(job)
+                        st2.update(job)
+                    gone = st2.get(job.id) is None
+                if gone:      # removed while running: drop what the run added since (its picture)
+                    _forget(job.id)
             finally:
                 with sched:
                     running.discard(job.id)
@@ -833,8 +836,7 @@ def create_app(out_dir: str = ".", token: str | None = None,
                         if not burned:
                             return
                         j.files = [f for f in j.files if f != burned] + [burned]
-                    if st2.get(job_id) is not None:   # removed during the burn: don't bring it back
-                        st2.save(j)
+                    st2.update(j)     # removed during the burn: this doesn't bring it back
             finally:
                 burning.discard(job_id)
                 burn_info.pop(job_id, None)

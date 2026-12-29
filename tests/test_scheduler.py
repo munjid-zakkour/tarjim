@@ -168,3 +168,33 @@ def test_big_batch_does_not_block_other_requests(tmp_path, monkeypatch):
         t.join()
     assert done["r"]["queued"] == 20
     assert waited < 0.5, f"a request waited {waited:.2f}s behind the batch"
+
+
+def test_removing_a_running_job_does_not_bring_it_back(tmp_path, monkeypatch):
+    """Real worker and orchestrator: the run's last saves must not re-create the row."""
+    pytest.importorskip("fastapi")
+    import threading
+
+    from fastapi.testclient import TestClient
+
+    import tarjim.api.server as server
+    from tarjim.engines.base import EngineResult
+    from tarjim.engines.ytdlp import YtDlpEngine
+    started, removed = threading.Event(), threading.Event()
+
+    def slow(self, url, out_dir, opts, on_progress=None, cancel=None):
+        started.set()
+        assert cancel.wait(10) and removed.wait(10)    # yt-dlp takes a moment to stop
+        return EngineResult(ok=False, error="canceled")
+
+    monkeypatch.setattr(YtDlpEngine, "download", slow)
+    c = TestClient(server.create_app(out_dir=str(tmp_path), token="t", db_path=tmp_path / "t.db"),
+                   base_url="http://127.0.0.1:8770")
+    before = set(threading.enumerate())
+    jid = c.post("/api/jobs", headers=H, json={"url": "https://x.com/a"}).json()["id"]
+    assert started.wait(10)
+    assert c.post(f"/api/jobs/{jid}/remove", headers=H).json() == {"ok": True}
+    removed.set()
+    for t in set(threading.enumerate()) - before:      # let the worker save its last state
+        t.join(5)
+    assert _jobs(c) == {}
