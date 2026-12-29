@@ -38,6 +38,32 @@ def test_query_string_stripped():
     assert D("https://h/clip.mp4?token=abc&x=1", {"name": "x"}) == "x.mp4"
 
 
+def test_a_dropped_connection_fails_and_resumes(tmp_path):
+    import http.server
+    import threading
+    body = b"x" * 200_000
+
+    class H(http.server.BaseHTTPRequestHandler):
+        def log_message(self, *a):
+            pass
+
+        def do_GET(self):
+            pos = int((self.headers.get("Range") or "bytes=0-")[6:-1])
+            self.send_response(206 if pos else 200)
+            self.send_header("Content-Length", str(len(body) - pos))
+            self.end_headers()
+            self.wfile.write(body[pos:] if pos else body[:90_000])   # first try is cut short
+
+    with http.server.ThreadingHTTPServer(("127.0.0.1", 0), H) as srv:
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        url = f"http://127.0.0.1:{srv.server_port}/v.mp4"
+        first = HttpEngine().download(url, str(tmp_path), {})
+        assert not first.ok and "90000 of 200000" in first.error and not (tmp_path / "v.mp4").exists()
+        assert HttpEngine().download(url, str(tmp_path), {}).ok
+        srv.shutdown()
+    assert (tmp_path / "v.mp4").read_bytes() == body
+
+
 def _run():
     fns = [v for k, v in sorted(globals().items()) if k.startswith("test_") and callable(v)]
     bad = 0

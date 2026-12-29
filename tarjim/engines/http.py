@@ -113,6 +113,9 @@ class HttpEngine:
                         if on_progress and total:
                             on_progress(ProgressEvent(percent=done * 100.0 / total,
                                                       stage="downloading", raw=f"{done}/{total}"))
+            if done < total:   # read() ends quietly when the connection drops; .part stays, Retry resumes it
+                return EngineResult(ok=False, cmd_redacted=f"GET {safe}",
+                                    error=f"connection lost at {done} of {total} bytes — Retry resumes it")
             if dest.suffix == ".bin":   # no extension in the URL or name: ask the content
                 with open(part, "rb") as f:
                     ext = _real_ext(r.headers.get("Content-Type", ""), f.read(64))
