@@ -340,6 +340,15 @@ def create_app(out_dir: str = ".", token: str | None = None,
         if not tok or not secrets.compare_digest(tok, token):
             raise HTTPException(401, "unauthorized")
 
+    async def json_object(request: Request) -> dict:
+        try:
+            data = await request.json()
+        except (ValueError, RecursionError) as e:   # not JSON, not UTF-8, nested too deep
+            raise HTTPException(400, "malformed JSON") from e
+        if not isinstance(data, dict):
+            raise HTTPException(400, "expected a JSON object")
+        return data
+
     @app.middleware("http")
     async def _headers(request: Request, call_next):
         resp = await call_next(request)
@@ -538,9 +547,7 @@ def create_app(out_dir: str = ".", token: str | None = None,
     @app.post("/api/jobs")
     async def create_job(request: Request):
         require_auth(request)
-        data = await request.json()
-        if not isinstance(data, dict):
-            raise HTTPException(400, "expected a JSON object")
+        data = await json_object(request)
         kind = str(data.get("kind") or "single")
         if kind != "single":
             return JSONResponse(await _create_many(kind, data))
@@ -608,9 +615,7 @@ def create_app(out_dir: str = ".", token: str | None = None,
         import tempfile
 
         require_auth(request)
-        data = await request.json()
-        if not isinstance(data, dict):
-            raise HTTPException(400, "expected a JSON object")
+        data = await json_object(request)
         style = _style_from(data) or None
         ar = str(data.get("sample") or "")[:200] or None
         en = str(data.get("sample_en") or "")[:200] or None
@@ -692,7 +697,7 @@ def create_app(out_dir: str = ".", token: str | None = None,
     @app.post("/api/jobs/{job_id}/move")
     async def move_job(job_id: str, request: Request):
         require_auth(request)
-        data = await request.json() or {}
+        data = await json_object(request)
         step = -1 if str(data.get("dir")) == "up" else 1   # up = starts sooner
         with sched:
             if job_id not in order:
@@ -792,9 +797,12 @@ def create_app(out_dir: str = ".", token: str | None = None,
     async def save_subs(job_id: str, name: str, request: Request):
         require_auth(request)
         path = _srt_path(job_id, name)
-        data = await request.json()
-        cues = [_subs.Cue(int(c["start"]), int(c["end"]), str(c.get("text", "")))
-                for c in (data or {}).get("cues", [])]
+        data = await json_object(request)
+        try:
+            cues = [_subs.Cue(int(c["start"]), int(c["end"]), str(c.get("text", "")))
+                    for c in data["cues"]]
+        except (KeyError, TypeError, ValueError, AttributeError) as e:   # the file stays as it was
+            raise HTTPException(400, "expected cues with start, end and text") from e
         path.write_text(_subs.format_srt(cues), encoding="utf-8")
         return {"ok": True, "count": len(cues)}
 
@@ -807,7 +815,7 @@ def create_app(out_dir: str = ".", token: str | None = None,
             raise HTTPException(404, "no downloaded video to burn")
         if job.opts.get("burned_only"):   # its video already has the subtitles burned in
             raise HTTPException(409, "the original video was replaced by the burned copy")
-        data = await request.json() or {}
+        data = await json_object(request)
         # the job's own size cap / quality / encoder still apply to a re-burn
         opts = _burn_opts(data, {k: job.opts[k] for k in ("max_size", "crf", "hwaccel")
                                  if job.opts.get(k)} | {"burn": True})
