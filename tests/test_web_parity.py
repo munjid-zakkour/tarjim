@@ -104,7 +104,7 @@ def test_stylecard_and_fonts(tmp_path, monkeypatch):
     assert seen["dual"] is True and len(seen["ar"]) == 200
     assert c.post("/api/stylecard", json={}).status_code == 401
     assert "fonts" in c.get("/api/fonts", headers=H).json()
-    page = c.get("/").text
+    page = c.get("/?token=t").text
     assert "[hidden]{display:none!important}" in page   # .multi{display:grid} must still hide
     assert all(f'id="{i}"' in page for i in ("kind", "multitext", "preset", "crf", "clip", "dual",
                                               "sponsor", "font", "cardbtn"))

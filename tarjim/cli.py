@@ -31,7 +31,7 @@ from .core.lang import is_lang, split_langs
 from .core.orchestrator import Orchestrator
 from .core.subscriptions import SubscriptionManager
 from .engines.base import ProgressEvent
-from .store import Store, archive_path, default_db_path
+from .store import Store, archive_path, default_db_path, web_token_file
 
 app = typer.Typer(add_completion=False, help="Tarjim — video + subtitles → MP4 (Arabic-first).")
 
@@ -492,6 +492,7 @@ def web(
     """Launch the local Web UI (127.0.0.1 only by default)."""
     import secrets as _secrets
     import threading
+    import time
     import webbrowser
 
     import uvicorn
@@ -519,13 +520,27 @@ def web(
     url = f"http://{host}:{port}/?token={token}"
     typer.secho(f"Tarjim web → {url}", fg="green")
     typer.echo("  (token required · strict CSP · Ctrl+C to stop)")
-    if not no_open and _is_local(host):
-        threading.Timer(0.7, lambda: webbrowser.open(url)).start()
     server = uvicorn.Server(uvicorn.Config(application, host=host, port=port, log_level="warning",
                                            timeout_graceful_shutdown=2))
     application.state.stopping = lambda: server.should_exit   # ends open live-update streams
     application.state.request_stop = lambda: setattr(server, "should_exit", True)  # page "Quit"
-    server.run()
+    token_file = web_token_file(port)
+
+    def _started():
+        while not server.started:      # never, if the port is taken: the process ends
+            time.sleep(0.05)
+        token_file.unlink(missing_ok=True)
+        with os.fdopen(os.open(token_file, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w") as f:
+            f.write(token)
+        if not no_open and _is_local(host):
+            webbrowser.open(url)
+
+    threading.Thread(target=_started, daemon=True).start()
+    try:
+        server.run()
+    finally:
+        if server.started:             # else it belongs to the server that has the port
+            token_file.unlink(missing_ok=True)
 
 
 @app.command(context_settings=_PASS)

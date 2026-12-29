@@ -197,7 +197,8 @@ Chrome/Edge/Brave: `chrome://extensions` → Developer mode → **Load unpacked*
 Firefox: `about:debugging#/runtime/this-firefox` → **Load Temporary Add-on** → `manifest.json`.
 
 The extension opens `http://127.0.0.1:8765/#add=<link>`, and the page only **fills in** the link.
-You still press Download, because any website could link to that address. It needs just
+You still press Download, because any website could link to that address. After each start, open the
+link `tarjim web` printed once in that browser (it does this itself unless you pass `--no-open`). It needs just
 `activeTab`, `contextMenus` and `storage`. It cannot read pages, has no host permissions, and only
 talks to a loopback address. A red `!` badge means `tarjim web` isn't running. If port 8765 is
 busy, set the printed address in the extension's settings.

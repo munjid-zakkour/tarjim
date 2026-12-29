@@ -191,7 +191,7 @@ def test_web_checkbox_follows_default_and_sends_choice(tmp_path, monkeypatch):
                         lambda target, daemon: types.SimpleNamespace(start=target))
     c = TestClient(server.create_app(out_dir=str(tmp_path), token="t", db_path=db),
                    base_url="http://127.0.0.1:8770")
-    assert 'id="ar" type="checkbox" checked' in c.get("/").text
+    assert 'id="ar" type="checkbox" checked' in c.get("/?token=t").text
     assert "o.ensure_arabic = $('ar').checked" in c.get("/app.js").text
     h = {"X-Tarjim-Token": "t"}
     c.post("/api/jobs", json={"url": "https://x.com/v", "ensure_arabic": False}, headers=h)

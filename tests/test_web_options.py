@@ -30,7 +30,7 @@ def test_favicon_served(tmp_path, monkeypatch):
     assert r.status_code == 200
     assert r.headers["content-type"].startswith("image/svg+xml")
     assert "<svg" in r.text
-    assert '<link rel="icon"' in c.get("/").text
+    assert '<link rel="icon"' in c.get("/?token=t").text
 
 
 def test_options_map_to_opts(tmp_path, monkeypatch):
@@ -70,7 +70,7 @@ def test_style_and_arabic_opts(tmp_path, monkeypatch):
 
 def test_page_has_style_editor_and_preview(tmp_path, monkeypatch):
     c = _client(tmp_path, monkeypatch, {})
-    html = c.get("/").text
+    html = c.get("/?token=t").text
     assert 'id="color"' in html and 'id="pv"' in html and 'id="arnorm"' in html
     assert "updatePreview" in c.get("/app.js").text
 
@@ -83,24 +83,24 @@ def test_burn_language_selector(tmp_path, monkeypatch):
     c.post("/api/jobs", json={"url": "https://x.com/v", "burn": True, "burn_lang": "en"}, headers=h)
     assert seen["opts"]["burn"] is True and seen["opts"]["burn_lang"] == "en"
     # the page offers none / ar / en / both
-    html = c.get("/").text
+    html = c.get("/?token=t").text
     assert 'id="burnsel"' in html
     assert 'value="ar+en"' in html and 'value="en"' in html and 'value=""' in html
 
 
 def test_theme_comes_from_cookies(tmp_path, monkeypatch):
     c = _client(tmp_path, monkeypatch, {})
-    assert 'data-mode="system" data-theme="system"' in c.get("/", headers={"X-Tarjim-Token": "t"}).text
+    assert 'data-mode="system" data-theme="system"' in c.get("/?token=t").text
     c.cookies.set("tarjim_theme", "dark")
-    assert 'data-theme="dark"' in c.get("/").text
+    assert 'data-theme="dark"' in c.get("/?token=t").text
     c.cookies.set("tarjim_theme", "custom")
     c.cookies.set("tarjim_colors", "101820-e3c66b")
-    page = c.get("/").text
+    page = c.get("/?token=t").text
     assert 'data-theme="dark" style="--bg:#101820;--accent:#e3c66b"' in page   # dark background -> dark base
     assert 'value="custom" checked' in page and 'id="tbg" type="color" value="#101820"' in page
     c.cookies.set("tarjim_colors", '"><script>x</script>')                    # junk -> defaults
     c.cookies.set("tarjim_theme", "<b>")
-    page = c.get("/").text
+    page = c.get("/?token=t").text
     assert "<script>x" not in page and 'data-theme="system"' in page
 
 
@@ -111,12 +111,12 @@ def test_page_language_from_cookie(tmp_path, monkeypatch):
     from tarjim.api.page import LANGUAGES
     from tarjim.i18n import Translator
     c = _client(tmp_path, monkeypatch, {})
-    assert '<html lang="ar" dir="rtl"' in c.get("/", headers={"X-Tarjim-Token": "t"}).text   # default
+    assert '<html lang="ar" dir="rtl"' in c.get("/?token=t").text   # default
     web_keys = [k for k in Translator("en")._load("en") if k.startswith("web.")]
     for code, _ in LANGUAGES:
         assert all(k in Translator(code)._load(code) for k in web_keys), code   # no silent fallback
         c.cookies.set("tarjim_lang", code)
-        page = c.get("/").text
+        page = c.get("/?token=t").text
         assert f'<html lang="{code}" dir="{"rtl" if code == "ar" else "ltr"}"' in page
         strings = json.loads(re.search(r'id="i18n">(.*?)</script>', page, re.S)[1])
         assert strings["web.empty"] == Translator(code).t("web.empty")
@@ -124,4 +124,4 @@ def test_page_language_from_cookie(tmp_path, monkeypatch):
             body = page.split("<body>")[1].replace("ترجِم", "").replace("نموذج ترجمة عربية", "").replace("العربية", "")
             assert not re.search("[؀-ۿ]", body.split('id="i18n"')[0]), code
     c.cookies.set("tarjim_lang", "xx")
-    assert '<html lang="ar"' in c.get("/").text
+    assert '<html lang="ar"' in c.get("/?token=t").text

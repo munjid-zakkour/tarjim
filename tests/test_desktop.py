@@ -85,12 +85,17 @@ def test_launcher_routes(monkeypatch, tmp_path):
     desktop.main()                                                   # CLI use
     monkeypatch.setattr(desktop, "running", lambda port=8765: True)
     monkeypatch.setattr(sys, "argv", ["Tarjim", "-psn_0_1"])
+    token_file = tmp_path / "web-8765.token"
+    monkeypatch.setattr("tarjim.store.web_token_file", lambda port: token_file)
     desktop.main()                                                   # 2nd double-click
+    token_file.write_text("abc")
+    monkeypatch.setattr(sys, "argv", ["Tarjim"])
+    desktop.main()                                                   # the usual one: signed in
     monkeypatch.setattr(desktop, "running", lambda port=8765: False)
     monkeypatch.setattr(sys, "argv", ["Tarjim"])
     desktop.main()                                                   # 1st double-click
     assert seen == [["get", "https://e.com/v"], ["web", "-o", str(tmp_path / "Downloads" / "Tarjim")]]
-    assert opened == ["http://127.0.0.1:8765/"] and (tmp_path / "Downloads" / "Tarjim").is_dir()
+    assert opened == ["http://127.0.0.1:8765/", "http://127.0.0.1:8765/?token=abc"] and (tmp_path / "Downloads" / "Tarjim").is_dir()
 
 
 def test_frozen_app_writes_utf8_to_a_cp1252_pipe(monkeypatch):
@@ -118,7 +123,7 @@ def test_quit_endpoint(tmp_path):
     app.state.request_stop = lambda: stopped.append(True)
     assert c.post("/api/quit").status_code == 401
     assert c.post("/api/quit", headers=h).json() == {"ok": True} and stopped == [True]
-    assert 'id="quit"' in c.get("/").text
+    assert 'id="quit"' in c.get("/?token=t").text
 
 
 def _build_module():

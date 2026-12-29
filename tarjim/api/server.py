@@ -290,15 +290,25 @@ _LOGIN_PAGE = """<!doctype html><html lang="ar" dir="rtl"><meta charset="utf-8">
 style="width:100%;padding:.5rem;margin:.5rem 0"></label>
 <button style="padding:.5rem 1rem">دخول · Sign in</button>{err}</form></body></html>"""
 
+_LINK_PAGE = """<!doctype html><html lang="ar" dir="rtl"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>Tarjim</title>
+<body style="font-family:system-ui;max-width:26rem;margin:4rem auto;padding:0 1rem;line-height:1.7">
+<h1>ترجِم · Tarjim</h1>
+<p>افتح ترجِم من الرابط الذي طبعه الأمر <code dir="ltr">tarjim web</code>، أو من تطبيق ترجِم. يكفي ذلك مرة واحدة بعد كل تشغيل.</p>
+<p lang="en" dir="ltr">Open Tarjim with the link that <code>tarjim web</code> printed, or from the Tarjim app.
+Once after each start is enough.</p></body></html>"""
+
 
 def create_app(out_dir: str = ".", token: str | None = None,
                db_path=None, port: int = 8770, password: str | None = None) -> FastAPI:
-    """``password`` is the LAN mode (``tarjim web --allow-lan --password``): any Host is
-    accepted, and the page needs a sign-in (a cookie) unless the URL has the token."""
+    """The page carries the API token, so it needs the token itself (the link `tarjim web`
+    opens) or the cookie that link left. ``password`` is the LAN mode (``tarjim web
+    --allow-lan --password``): any Host is accepted, and a sign-in gives the cookie too."""
     token = token or secrets.token_urlsafe(24)
     db_path = db_path if db_path is not None else default_db_path()
     with Store(db_path) as st:   # jobs a closed/crashed run left "downloading" forever
         st.fail_orphans()
+    cookie = f"tarjim_auth_{port}"   # cookies ignore the port: two servers must not share one
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
     cancels: dict[str, threading.Event] = {}
     burning: set[str] = set()   # job ids whose subtitles are being (re)burned
@@ -377,23 +387,26 @@ def create_app(out_dir: str = ".", token: str | None = None,
                 await asyncio.sleep(1)    # at most one wrong guess per second, server-wide
         if not ok:
             return _login('<p style="color:#c00">كلمة مرور خاطئة · Wrong password</p>')
-        resp = RedirectResponse("/", status_code=303)
-        resp.set_cookie("tarjim_auth", token, httponly=True, samesite="strict")
+        return _remember(RedirectResponse("/", status_code=303))
+
+    def _remember(resp):
+        """Lax, not strict: the browser extension opens the page too. The cookie only shows the
+        page, which other sites can't read or frame; the API wants the token itself."""
+        resp.set_cookie(cookie, token, httponly=True, samesite="lax", max_age=30 * 86400)
         return resp
 
     @app.get("/", response_class=HTMLResponse)
     def index(request: Request):
         check_host_origin(request)
-        if password and not any(secrets.compare_digest(t.encode(), token.encode()) for t in (
-                request.cookies.get("tarjim_auth") or "",
+        if not any(secrets.compare_digest(t.encode(), token.encode()) for t in (
+                request.cookies.get(cookie) or "",
                 request.query_params.get("token") or "")):
-            return _login()
+            return _login() if password else HTMLResponse(_LINK_PAGE, status_code=401)
         with Store(db_path) as st:
             ensure_ar = (st.get_setting("ensure_arabic") or "") in TRUTHY
-        return HTMLResponse(render_index(token, ensure_arabic=ensure_ar,
-                                         theme=request.cookies.get("tarjim_theme"),
-                                         colors=request.cookies.get("tarjim_colors"),
-                                         lang=request.cookies.get("tarjim_lang")))
+        return _remember(HTMLResponse(render_index(
+            token, ensure_arabic=ensure_ar, theme=request.cookies.get("tarjim_theme"),
+            colors=request.cookies.get("tarjim_colors"), lang=request.cookies.get("tarjim_lang"))))
 
     @app.get("/app.js")
     def appjs(request: Request):
