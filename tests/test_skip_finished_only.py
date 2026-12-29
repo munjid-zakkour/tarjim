@@ -88,6 +88,13 @@ def test_a_canceled_burn_is_burned_on_retry_without_a_new_download(ask):
     assert str(ask.out / "v.ar.srt") in skipped.files
 
 
+def test_download_again_replaces_the_record(ask):
+    ask()
+    assert not ask(archive=None, overwrite=True, max_height=720).error and ask.eng.fetched == 2
+    assert ask(max_height=720).error == SKIPPED       # the new file is known ...
+    assert not ask().error and ask.eng.fetched == 3   # ... and the one it replaced is not
+
+
 def test_a_failed_burn_is_not_recorded(ask):
     assert "no subtitles" in ask(burn=True).error
     assert ask(burn=True).error != SKIPPED

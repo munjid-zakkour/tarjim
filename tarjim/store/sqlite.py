@@ -207,8 +207,8 @@ class Store:
 
     def record_downloads(self, key: str, item_ids: list[str], path: str) -> None:
         """``path`` now holds this download: whatever used that name before is gone."""
-        if item_ids:
-            self.conn.execute("DELETE FROM archive WHERE id LIKE 'dl:%' AND source=?", (path,))
+        self.conn.execute("DELETE FROM archive WHERE id LIKE 'dl:%' AND source=?", (path,))
+        self.conn.commit()
         for item in item_ids:
             self.archive_add(f"dl:{key}:{item}", source=path)
 

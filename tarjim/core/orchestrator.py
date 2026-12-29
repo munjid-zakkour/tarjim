@@ -227,15 +227,16 @@ class Orchestrator:
         yt-dlp records a video as soon as it is fetched (before any burn) and under its id
         alone, so it gets a throw-away archive and ours is written when the job finishes.
         Returns the result and the ids to record."""
-        if not opts.get("archive"):
+        if not (opts.get("archive") or opts.get("overwrite")):
             return self._fetch(job, engine, opts, _prog, cancel), []
-        done, key = self.store.downloads(), options_key(opts)
-        skip = {item for (k, item), path in done.items() if k == key and Path(path).is_file()}
-        try:   # the old archive.txt doesn't say with which options, or if the job finished
-            old = Path(opts["archive"]).read_text(encoding="utf-8").splitlines()
-        except OSError:
-            old = []
-        skip |= {ln.strip() for ln in old if ln.strip()} - {item for _k, item in done}
+        done, key, skip = self.store.downloads(), options_key(opts), set()
+        if opts.get("archive"):    # else "Download again": skip nothing, but record it
+            skip = {item for (k, item), path in done.items() if k == key and Path(path).is_file()}
+            try:   # the old archive.txt doesn't say with which options, or if the job finished
+                old = Path(opts["archive"]).read_text(encoding="utf-8").splitlines()
+            except OSError:
+                old = []
+            skip |= {ln.strip() for ln in old if ln.strip()} - {item for _k, item in done}
         with tempfile.TemporaryDirectory(prefix="tarjim_arc_") as td:
             arc = Path(td) / "archive.txt"
             arc.write_text("".join(f"{i}\n" for i in sorted(skip)), encoding="utf-8")
