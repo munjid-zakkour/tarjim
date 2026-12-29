@@ -78,3 +78,39 @@ def _run():
 
 if __name__ == "__main__":
     raise SystemExit(_run())
+
+
+def test_a_complete_or_stale_part_does_not_block_the_download(tmp_path):
+    """Range past the end -> 416. The .part is either the whole file, or an old file's."""
+    import http.server
+    import threading
+    body = b"y" * 5000
+
+    class H(http.server.BaseHTTPRequestHandler):
+        def log_message(self, *a):
+            pass
+
+        def do_GET(self):
+            start = int((self.headers.get("Range") or "bytes=0-")[6:-1])
+            if start >= len(body):
+                self.send_response(416)
+                self.send_header("Content-Range", f"bytes */{len(body)}")
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+                return
+            self.send_response(206 if start else 200)
+            self.send_header("Content-Length", str(len(body) - start))
+            self.end_headers()
+            self.wfile.write(body[start:])
+
+    with http.server.ThreadingHTTPServer(("127.0.0.1", 0), H) as srv:
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        url = f"http://127.0.0.1:{srv.server_port}/v.mp4"
+        for i, left in enumerate((body, b"old" * 3000)):     # complete; longer than the file now
+            out = tmp_path / str(i)
+            out.mkdir()
+            (out / "v.mp4.part").write_bytes(left)
+            res = HttpEngine().download(url, str(out), {})
+            assert res.ok, res.error
+            assert (out / "v.mp4").read_bytes() == body and not (out / "v.mp4.part").exists()
+        srv.shutdown()

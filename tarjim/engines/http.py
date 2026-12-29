@@ -8,6 +8,7 @@ from __future__ import annotations
 import mimetypes
 import os
 from pathlib import Path
+from urllib.error import HTTPError
 from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
 
 from ..security import guard_url, sanitize_filename
@@ -75,6 +76,16 @@ class HttpEngine:
             name += url_ext or ".bin"
         return sanitize_filename(str(opts.get("name_prefix") or "") + name)
 
+    @staticmethod
+    def _finish(part: Path, dest: Path, content_type: str, safe: str) -> EngineResult:
+        if dest.suffix == ".bin":   # no extension in the URL or name: ask the content
+            with open(part, "rb") as f:
+                ext = _real_ext(content_type, f.read(64))
+            if ext:
+                dest = dest.with_suffix(ext)
+        os.replace(part, dest)
+        return EngineResult(ok=True, files=[str(dest)], cmd_redacted=f"GET {safe}")
+
     def download(self, url, out_dir, opts, on_progress=None, cancel=None) -> EngineResult:
         try:
             safe = guard_url(url)
@@ -92,7 +103,17 @@ class HttpEngine:
 
         try:
             req = Request(safe, headers=headers)
-            with _opener(opts.get("proxy")).open(req, timeout=opts.get("timeout", 30)) as r:  # nosec B310 (guard_url on every hop)
+            try:
+                resp = _opener(opts.get("proxy")).open(req, timeout=opts.get("timeout", 30))  # nosec B310 (guard_url on every hop)
+            except HTTPError as e:
+                if e.code != 416 or not pos:
+                    raise
+                # nothing after byte `pos`: the .part is the whole file (we stopped before the rename) ...
+                if (e.headers.get("Content-Range") or "").rpartition("/")[2] == str(pos):
+                    return self._finish(part, dest, "", safe)
+                part.unlink()      # ... or the file on the server changed: start over
+                return self.download(url, out_dir, opts, on_progress, cancel)
+            with resp as r:
                 # If the server ignored Range (200 not 206), restart cleanly.
                 if pos and getattr(r, "status", 200) == 200:
                     pos = 0
@@ -116,12 +137,6 @@ class HttpEngine:
             if done < total:   # read() ends quietly when the connection drops; .part stays, Retry resumes it
                 return EngineResult(ok=False, cmd_redacted=f"GET {safe}",
                                     error=f"connection lost at {done} of {total} bytes — Retry resumes it")
-            if dest.suffix == ".bin":   # no extension in the URL or name: ask the content
-                with open(part, "rb") as f:
-                    ext = _real_ext(r.headers.get("Content-Type", ""), f.read(64))
-                if ext:
-                    dest = dest.with_suffix(ext)
-            os.replace(part, dest)
-            return EngineResult(ok=True, files=[str(dest)], cmd_redacted=f"GET {safe}")
+            return self._finish(part, dest, r.headers.get("Content-Type", ""), safe)
         except Exception as e:  # noqa: BLE001
             return EngineResult(ok=False, error=str(e), cmd_redacted=f"GET {safe}")
