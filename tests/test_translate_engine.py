@@ -59,25 +59,19 @@ def test_claude_translates_in_batches_with_context(monkeypatch):
 
 def test_batches_after_the_first_run_in_parallel(monkeypatch):
     import threading
-    import time
 
-    live = {"now": 0, "max": 0}
-    lock = threading.Lock()
+    # Opens only when WORKERS requests are in flight at once, however slow the machine is.
+    together = threading.Barrier(tr.WORKERS, timeout=20)
 
-    def slow(payload):
-        with lock:
-            live["now"] += 1
-            live["max"] = max(live["max"], live["now"])
-        time.sleep(0.1)
-        with lock:
-            live["now"] -= 1
+    def meet(payload):
+        if payload["cues"][0]["id"]:       # not the first batch: it runs alone
+            together.wait()
         return _echo(payload)
 
-    client = _use(monkeypatch, slow)
+    client = _use(monkeypatch, meet)
     texts = [f"line {i}" for i in range(200)]                 # 5 batches
     out, _ = tr.translate_texts(texts, "en", "fr")
     assert out == [f"<line {i}>" for i in range(200)]          # order kept
-    assert live["max"] == tr.WORKERS
     assert client.calls[0]["payload"]["cues"][0]["id"] == 0    # the first batch went alone
     assert all(c["cache_control"] is None for c in client.calls)   # no write-only cache
 
