@@ -44,6 +44,8 @@ class YtDlpEngine:
             stem = sanitize_filename(str(opts["name_prefix"])) + " " + stem
         tmpl = str(Path(out_dir) / f"{stem}.%(ext)s")
         flags = [self.binary, "--newline", "--continue", "--ignore-config", "-o", tmpl]
+        if opts.get("_fresh"):   # replace a finished file of the same name (else yt-dlp keeps it)
+            flags.append("--force-overwrites")
         if opts.get("no_playlist", True):
             flags.append("--no-playlist")
         if opts.get("format_sel"):
@@ -192,6 +194,7 @@ class YtDlpEngine:
         files: list[str] = []
         sub_warn: list[str] = []
         archived: list[bool] = []
+        already: set[str] = set()
 
         def _line(line: str) -> None:
             m = _PROG.search(line)
@@ -210,6 +213,8 @@ class YtDlpEngine:
                 mm = rx.search(line)
                 if mm:
                     files.append(mm.group(1).strip())
+                    if rx is _ALREADY:
+                        already.add(files[-1])
 
         try:
             code, tail = run_lines(argv, cancel, _line)
@@ -222,6 +227,7 @@ class YtDlpEngine:
                                    if Path(f).is_file() and is_within_root(f, [out_dir])))
         if code == 0:
             return EngineResult(ok=True, files=files, error="; ".join(sub_warn)[:500],
-                                cmd_redacted=cmd_redacted, skipped=bool(archived) and not files)
+                                cmd_redacted=cmd_redacted, skipped=bool(archived) and not files,
+                                reused=[f for f in files if f in already])
         return EngineResult(ok=False, files=files, error="\n".join(tail[-5:]) or f"exit {code}",
                             cmd_redacted=cmd_redacted)

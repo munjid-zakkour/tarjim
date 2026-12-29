@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING
 from ..engines import GalleryDlEngine, HttpEngine, TorrentEngine, YtDlpEngine
 from ..engines.base import EngineResult, ProgressEvent
 from ..security import OutsideRoot, guard_url, resolve_within_root
+from .burn import is_burned
 from .job import RUN_ID, Job, JobState, owner_alive
 from .subtitle_steps import (
     SubtitleSteps,
@@ -77,7 +78,7 @@ class Orchestrator:
             opts = {**opts, "ensure_arabic": (self.store.get_setting("ensure_arabic") or "") in TRUTHY}
         # kept for resume/retry; secrets (proxy credentials, tokens) are never stored
         job.opts = {k: v for k, v in opts.items()
-                    if not k.startswith("_") and k not in ("proxy", "po_token", "ensure_arabic")}
+                    if not k.startswith("_") and k not in ("proxy", "po_token", "ensure_arabic", "burned_only")}
         job.pid, job.run = os.getpid(), RUN_ID
         if needs_self_mux(opts):
             opts = {**opts, "_self_mux": True}
@@ -126,7 +127,7 @@ class Orchestrator:
         cancel, _stage = steps.cancel, steps.stage
         stopped = lambda: cancel is not None and cancel.is_set()   # noqa: E731
         started = time.time()
-        res: EngineResult = engine.download(job.url, job.out_dir, opts, on_progress=_prog, cancel=cancel)
+        res = self._fetch(job, engine, opts, _prog, cancel)
         job.engine_cmd_redacted = res.cmd_redacted
         if res.ok and res.skipped:      # downloaded before (archive): nothing to post-process
             job.error = SKIPPED
@@ -199,6 +200,22 @@ class Orchestrator:
             job.transition(JobState.FAILED)
             self.store.save(job)
         return job
+
+    @staticmethod
+    def _fetch(job: Job, engine, opts: dict, _prog, cancel) -> EngineResult:
+        """Download. yt-dlp reuses a finished file of the same name, which is wrong for
+        "Download again" and for a burned copy (it would be burned a second time)."""
+        res = engine.download(job.url, job.out_dir, opts, on_progress=_prog, cancel=cancel)
+        if not (res.ok and res.reused):
+            return res
+        burned = [f for f in res.reused if is_burned(f)]
+        for f in burned:     # out of the way, not deleted: the new download may fail
+            os.replace(f, Path(f).with_suffix(".burned.mp4"))
+        if burned or opts.get("overwrite"):
+            # no archive: the first call has just recorded the video there
+            res = engine.download(job.url, job.out_dir, {**opts, "_fresh": True, "archive": None},
+                                  on_progress=_prog, cancel=cancel)
+        return res
 
     @staticmethod
     def _keep_burned_only(job: Job, files: list[str], burned: str) -> str:

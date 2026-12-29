@@ -437,6 +437,19 @@ def _encoder_args(crf: int, hwaccel: str | None, bitrate_k: int | None,
 WAITING = "بانتظار دور الترميز · Waiting to encode"
 
 
+_BURNED_TAG = "tarjim-burned"   # in the file itself: known after its job card is gone
+
+
+def is_burned(path) -> bool:
+    """Was this video made by ``burn`` (its subtitles are in the picture)?"""
+    try:
+        out = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format_tags=grouping",
+                              "-of", "csv=p=0", str(path)], capture_output=True, text=True, timeout=20)
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return out.stdout.strip() == _BURNED_TAG
+
+
 def burn(video, ass_file, out_path, *, crf: int = 18, hwaccel: str | None = None,
          max_size_mb: float | None = None, on_progress=None, cancel=None) -> bool:
     """Burn an ASS subtitle file into the video with full Arabic shaping.
@@ -460,6 +473,7 @@ def burn(video, ass_file, out_path, *, crf: int = 18, hwaccel: str | None = None
         for _attempt in range(2):
             code = call_ffmpeg("-i", str(video), "-vf", ass_filter_expr(ass_file), *enc,
                            "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", f"{_AUDIO_K}k",
+                           "-metadata", f"grouping={_BURNED_TAG}",
                            "-movflags", "+faststart", str(tmp),
                            on_progress=on_progress, duration=duration, cancel=cancel)
             ok = code == 0 and tmp.exists()
