@@ -2,7 +2,7 @@
 
 ## Supported versions
 
-Tarjim `2.0.0` is released. Security fixes target the latest `2.0.x` and `main`.
+Tarjim `2.1.0` is released. Security fixes target the latest `2.1.x` and `main`.
 
 ## Reporting a vulnerability
 

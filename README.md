@@ -14,13 +14,13 @@ English · [العربية](README.ar.md) · [简体中文](README.zh-Hans.md) �
 
 ---
 
-> **Status:** `2.0.0` released — signed artifacts on [GitHub Releases](https://github.com/munjid-zakkour/tarjim/releases/tag/v2.0.0) (verify with [`minisign`](SECURITY.md#verifying-a-release)), on [PyPI](https://pypi.org/project/tarjim/), and as a container on [GHCR](https://github.com/munjid-zakkour/tarjim/pkgs/container/tarjim).
+> **Status:** `2.1.0` released — signed artifacts on [GitHub Releases](https://github.com/munjid-zakkour/tarjim/releases/tag/v2.1.0) (verify with [`minisign`](SECURITY.md#verifying-a-release)), on [PyPI](https://pypi.org/project/tarjim/), and as a container on [GHCR](https://github.com/munjid-zakkour/tarjim/pkgs/container/tarjim).
 
 ## Why
 
 Downloading online video *with correct subtitles* — especially correct **Arabic** subtitles — is fiddly: the right yt-dlp flags, MP4 only accepting `mov_text`, SRT→ASS conversion, and the fact that ffmpeg's `subtitles` filter breaks Arabic letter-joining while only the `ass` filter with `shaping=complex` fixes it. Tarjim turns all of that into one tool, with a quiet, crafted interface and seven languages.
 
-## Features (v2.0 target)
+## Features
 
 - **Sources:** 1000+ sites via yt-dlp, playlists/channels, direct HTTP, HLS/DASH.
 - **Downloads:** format/quality picker, audio-only, pause/resume/cancel, **resume after restart**, batch, concurrent, speed limit, auto-retry, skip-already-downloaded.

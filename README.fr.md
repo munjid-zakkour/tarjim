@@ -12,13 +12,13 @@ Apache-2.0 · sans pub · sans télémétrie par défaut
 
 </div>
 
-> Traduction en brouillon, à relire (needs-review). État : version `2.0.0` publiée — artefacts signés sur les Releases GitHub ; PyPI/Docker à venir.
+> Traduction en brouillon, à relire (needs-review). État : version `2.1.0` publiée — artefacts signés sur les Releases GitHub ; PyPI/Docker à venir.
 
 ## Pourquoi
 
 Télécharger une vidéo avec des **sous-titres corrects** — surtout en **arabe** — est pénible. Tarjim réunit tout cela en un seul outil, avec une interface soignée et sept langues.
 
-## Fonctionnalités (cible v2.0)
+## Fonctionnalités
 
 - **Sources :** plus de 1000 sites via yt-dlp, playlists/chaînes, HTTP direct, HLS/DASH.
 - **Téléchargements :** choix du format/qualité, audio seul, pause/reprise/annulation, **reprise après redémarrage**, lots, concurrence, limite de débit, nouvelles tentatives.

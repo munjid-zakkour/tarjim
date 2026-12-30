@@ -12,13 +12,13 @@ Apache-2.0 · reklamsız · varsayılan olarak telemetri yok
 
 </div>
 
-> Çeviri taslaktır, gözden geçirilmeli (needs-review). Durum: `2.0.0` sürümü yayımlandı — GitHub Releases'te imzalı dosyalar; PyPI/Docker yakında.
+> Çeviri taslaktır, gözden geçirilmeli (needs-review). Durum: `2.1.0` sürümü yayımlandı — GitHub Releases'te imzalı dosyalar; PyPI/Docker yakında.
 
 ## Neden
 
 Videoyu **doğru altyazılarla** —özellikle doğru **Arapça** altyazılarla— indirmek zahmetlidir. Tarjim bunu tek bir araçta toplar; sade, özenli bir arayüz ve yedi dil ile.
 
-## Özellikler (v2.0 hedefi)
+## Özellikler
 
 - **Kaynaklar:** yt-dlp ile 1000'den fazla site, oynatma listeleri/kanallar, doğrudan HTTP, HLS/DASH.
 - **İndirmeler:** biçim/kalite seçimi, yalnızca ses, duraklat/sürdür/iptal, **yeniden başlatmadan sonra sürdürme**, toplu, eşzamanlı, hız sınırı, otomatik yeniden deneme.

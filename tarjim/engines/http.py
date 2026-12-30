@@ -11,10 +11,11 @@ from pathlib import Path
 from urllib.error import HTTPError
 from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
 
+from .. import __version__
 from ..security import guard_url, sanitize_filename
 from .base import EngineResult, ProgressEvent
 
-_UA = "Tarjim/2.0 (+https://tarjim.io)"
+_UA = f"Tarjim/{__version__} (+https://tarjim.io)"
 _CHUNK = 1 << 16
 
 
