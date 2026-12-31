@@ -12,13 +12,13 @@ Apache-2.0 · sin anuncios · sin telemetría por defecto
 
 </div>
 
-> Traducción en borrador, pendiente de revisión (needs-review). Estado: versión `2.0.0` publicada — artefactos firmados en GitHub Releases; PyPI/Docker próximamente.
+> Traducción en borrador, pendiente de revisión (needs-review). Estado: versión `2.1.0` publicada — artefactos firmados en GitHub Releases; PyPI/Docker próximamente.
 
 ## Por qué
 
 Descargar vídeo con **subtítulos correctos** —sobre todo en **árabe**— es engorroso. Tarjim lo reduce a una sola herramienta, con una interfaz cuidada y siete idiomas.
 
-## Funciones (objetivo v2.0)
+## Funciones
 
 - **Fuentes:** más de 1000 sitios vía yt-dlp, listas/canales, HTTP directo, HLS/DASH.
 - **Descargas:** selección de formato/calidad, solo audio, pausar/reanudar/cancelar, **reanudar tras reinicio**, lotes, concurrencia, límite de velocidad, reintentos.

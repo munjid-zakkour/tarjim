@@ -12,13 +12,13 @@ Apache-2.0 · keine Werbung · standardmäßig keine Telemetrie
 
 </div>
 
-> Übersetzung ist ein Entwurf, bitte prüfen (needs-review). Status: Version `2.0.0` veröffentlicht — signierte Artefakte in den GitHub Releases; PyPI/Docker folgen.
+> Übersetzung ist ein Entwurf, bitte prüfen (needs-review). Status: Version `2.1.0` veröffentlicht — signierte Artefakte in den GitHub Releases; PyPI/Docker folgen.
 
 ## Warum
 
 Video mit **korrekten Untertiteln** herunterzuladen — besonders korrektes **Arabisch** — ist mühsam. Tarjim bündelt das in einem Werkzeug, mit einer ruhigen, sorgfältigen Oberfläche und sieben Sprachen.
 
-## Funktionen (Ziel v2.0)
+## Funktionen
 
 - **Quellen:** 1000+ Seiten über yt-dlp, Playlists/Kanäle, direktes HTTP, HLS/DASH.
 - **Downloads:** Format-/Qualitätswahl, nur Audio, Pause/Fortsetzen/Abbrechen, **Fortsetzen nach Neustart**, Stapel, parallel, Ratenbegrenzung, automatische Wiederholung.

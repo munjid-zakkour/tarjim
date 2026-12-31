@@ -14,13 +14,13 @@
 
 ---
 
-> **الحالة:** صدر الإصدار `2.0.0` — ملفّات موقّعة على [إصدارات GitHub](https://github.com/munjid-zakkour/tarjim/releases/tag/v2.0.0) (تحقَّق بـ[`minisign`](SECURITY.md#verifying-a-release))، وعلى [PyPI](https://pypi.org/project/tarjim/)، وكحاوية على [GHCR](https://github.com/munjid-zakkour/tarjim/pkgs/container/tarjim).
+> **الحالة:** صدر الإصدار `2.1.0` — ملفّات موقّعة على [إصدارات GitHub](https://github.com/munjid-zakkour/tarjim/releases/tag/v2.1.0) (تحقَّق بـ[`minisign`](SECURITY.md#verifying-a-release))، وعلى [PyPI](https://pypi.org/project/tarjim/)، وكحاوية على [GHCR](https://github.com/munjid-zakkour/tarjim/pkgs/container/tarjim).
 
 ## لماذا
 
 تنزيل الفيديو **مع ترجمات صحيحة** — خصوصًا **العربية** — متعب: ضبط خيارات yt-dlp، وأن MP4 لا يقبل إلا `mov_text`، وتحويل SRT إلى ASS، وأن مُرشِّح `subtitles` في ffmpeg يكسر وصل الحروف العربية بينما يُصلحه فقط مُرشِّح `ass` مع `shaping=complex`. يجمع ترجِم ذلك كلّه في أداة واحدة، بواجهة أنيقة هادئة وسبع لغات.
 
-## الميزات (هدف v2.0)
+## الميزات
 
 - **المصادر:** 1000+ موقع عبر yt-dlp، قوائم/قنوات، HTTP مباشر، HLS/DASH.
 - **التنزيل:** اختيار الصيغة/الجودة، صوت فقط، إيقاف/استئناف/إلغاء، **استئناف بعد إعادة التشغيل**، دفعات، تنزيل متوازٍ، حدّ سرعة، إعادة محاولة، تخطّي المُنزَّل.
